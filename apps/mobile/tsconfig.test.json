@@ -1,0 +1,27 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "outDir": "./.test-dist",
+    "rootDir": "./src",
+    "noEmit": false,
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false,
+    "strict": true,
+    "skipLibCheck": true
+  },
+  "include": [
+    "src/types/mobile.ts",
+    "src/utils/format.ts",
+    "src/utils/timeBudget.ts",
+    "src/utils/shareParser.ts",
+    "src/utils/searchEngine.ts",
+    "src/utils/markdownExport.ts",
+    "src/data/demoData.ts",
+    "src/__tests__/**/*.ts"
+  ]
+}

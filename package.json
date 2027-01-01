@@ -1,0 +1,31 @@
+{
+  "name": "cuedeck",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "npm@11.12.0",
+  "description": "CueDeck — Cross-Platform Personal Media Queue, Distraction-Free Reader/Player, Rich Cover Previews & Universal Highlights Engine",
+  "workspaces": [
+    "apps/*",
+    "services/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "turbo run build",
+    "build:packages": "npm run build --workspace=@cuedeck/types && npm run build --workspace=@cuedeck/ui-tokens && npm run build --workspace=@cuedeck/api-client && npm run build --workspace=@cuedeck/sync",
+    "typecheck": "turbo run typecheck",
+    "typecheck:packages": "npm run typecheck --workspace=@cuedeck/types && npm run typecheck --workspace=@cuedeck/ui-tokens && npm run typecheck --workspace=@cuedeck/api-client && npm run typecheck --workspace=@cuedeck/sync",
+    "lint": "turbo run lint",
+    "test": "turbo run test",
+    "dev": "turbo run dev --parallel",
+    "dev:web": "npm run dev --workspace=@cuedeck/web",
+    "dev:api": "npm run dev --workspace=@cuedeck/api",
+    "clean": "turbo run clean && rm -rf node_modules/.cache"
+  },
+  "devDependencies": {
+    "turbo": "^2.3.3",
+    "typescript": "^5.7.3"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

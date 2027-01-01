@@ -1,0 +1,16 @@
+apiVersion: v2
+name: cuedeck
+description: Cross-Platform Personal Media Queue, Distraction-Free Reader/Player, Rich Cover Previews & Universal Highlights Engine
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+keywords:
+  - cuedeck
+  - media-queue
+  - nestjs
+  - golang
+  - nextjs
+  - keda
+  - rabbitmq
+maintainers:
+  - name: CueDeck Engineering

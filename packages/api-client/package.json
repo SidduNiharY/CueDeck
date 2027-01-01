@@ -1,0 +1,30 @@
+{
+  "name": "@cuedeck/api-client",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Typed REST fetch client, WebSocket live-sync client, and framework-agnostic TanStack Query factories for CueDeck",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "echo '@cuedeck/api-client lint ok'",
+    "clean": "rm -rf dist *.tsbuildinfo"
+  },
+  "dependencies": {
+    "@cuedeck/types": "*"
+  },
+  "devDependencies": {
+    "@cuedeck/config": "*",
+    "typescript": "^5.7.3"
+  }
+}

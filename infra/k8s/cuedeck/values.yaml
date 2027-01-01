@@ -1,0 +1,112 @@
+global:
+  imagePullPolicy: IfNotPresent
+  imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  name: ""
+
+api:
+  replicaCount: 2
+  image:
+    repository: ghcr.io/cuedeck/cuedeck-api
+    tag: "latest"
+  port: 4000
+  resources:
+    requests:
+      cpu: 150m
+      memory: 256Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+  hpa:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: 80
+
+worker:
+  replicaCount: 1
+  concurrency: 8
+  image:
+    repository: ghcr.io/cuedeck/cuedeck-worker
+    tag: "latest"
+  port: 8081
+  resources:
+    requests:
+      cpu: 200m
+      memory: 256Mi
+    limits:
+      cpu: 1500m
+      memory: 1Gi
+  keda:
+    enabled: true
+    pollingInterval: 10
+    cooldownPeriod: 60
+    minReplicaCount: 1
+    maxReplicaCount: 20
+    metadataQueueName: ingest.metadata
+    metadataQueueLength: "10"
+    coverQueueName: ingest.cover
+    coverQueueLength: "10"
+    rabbitmqProtocol: amqp
+
+web:
+  replicaCount: 2
+  image:
+    repository: ghcr.io/cuedeck/cuedeck-web
+    tag: "latest"
+  port: 3000
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+config:
+  nodeEnv: production
+  corsOrigins: "https://cuedeck.example.com,tauri://localhost"
+  nextPublicApiUrl: "https://cuedeck.example.com/api/v1"
+  nextPublicWsUrl: "wss://cuedeck.example.com/ws"
+  nextPublicMediaUrl: "https://media.cuedeck.example.com/cuedeck-media"
+  minioPublicUrl: "https://media.cuedeck.example.com"
+  minioEndpoint: "http://cuedeck-minio:9000"
+  minioPort: "9000"
+  minioUseSsl: "false"
+  minioBucket: "cuedeck-media"
+  meilisearchUrl: "http://cuedeck-meilisearch:7700"
+  otelExporterOtlpEndpoint: "http://otel-collector:4318"
+
+secrets:
+  create: true
+  existingSecret: ""
+  databaseUrl: "postgresql://cuedeck:cuedeck_dev_password@cuedeck-postgres:5432/cuedeck"
+  redisUrl: "redis://cuedeck-redis:6379"
+  rabbitmqUrl: "amqp://cuedeck:cuedeck_dev_password@cuedeck-rabbitmq:5672/"
+  meilisearchApiKey: "cuedeck_meili_master_key"
+  minioAccessKey: "cuedeck"
+  minioSecretKey: "cuedeck_dev_password"
+  jwtSecret: "change-me-in-production-jwt-secret"
+  jwtRefreshSecret: "change-me-in-production-refresh-secret"
+  youtubeApiKey: ""
+
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-body-size: "25m"
+    nginx.ingress.kubernetes.io/websocket-services: "cuedeck-api"
+  hosts:
+    - host: cuedeck.example.com
+  tls: []
+  #  - secretName: cuedeck-tls
+  #    hosts:
+  #      - cuedeck.example.com

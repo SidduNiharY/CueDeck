@@ -1,0 +1,91 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "noEmit": true,
+    "strict": true,
+    "skipLibCheck": true,
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["./src/*"],
+      "react-native": [
+        "./node_modules/react-native",
+        "../../node_modules/react-native",
+        "./src/types/shims/react-native.d.ts"
+      ],
+      "expo/config": [
+        "./node_modules/expo/config",
+        "../../node_modules/expo/config",
+        "./src/types/shims/expo-config.d.ts"
+      ],
+      "expo-router": [
+        "./node_modules/expo-router",
+        "../../node_modules/expo-router",
+        "./src/types/shims/expo-router.d.ts"
+      ],
+      "expo-share-intent": [
+        "./node_modules/expo-share-intent",
+        "../../node_modules/expo-share-intent",
+        "./src/types/shims/expo-share-intent.d.ts"
+      ],
+      "expo-haptics": [
+        "./node_modules/expo-haptics",
+        "../../node_modules/expo-haptics",
+        "./src/types/shims/expo-haptics.d.ts"
+      ],
+      "expo-clipboard": [
+        "./node_modules/expo-clipboard",
+        "../../node_modules/expo-clipboard",
+        "./src/types/shims/expo-clipboard.d.ts"
+      ],
+      "expo-constants": [
+        "./node_modules/expo-constants",
+        "../../node_modules/expo-constants",
+        "./src/types/shims/expo-constants.d.ts"
+      ],
+      "expo-status-bar": [
+        "./node_modules/expo-status-bar",
+        "../../node_modules/expo-status-bar",
+        "./src/types/shims/expo-status-bar.d.ts"
+      ],
+      "@expo/vector-icons": [
+        "./node_modules/@expo/vector-icons",
+        "../../node_modules/@expo/vector-icons",
+        "./src/types/shims/expo-vector-icons.d.ts"
+      ],
+      "@react-native-async-storage/async-storage": [
+        "./node_modules/@react-native-async-storage/async-storage",
+        "../../node_modules/@react-native-async-storage/async-storage",
+        "./src/types/shims/async-storage.d.ts"
+      ],
+      "react-native-safe-area-context": [
+        "./node_modules/react-native-safe-area-context",
+        "../../node_modules/react-native-safe-area-context",
+        "./src/types/shims/safe-area-context.d.ts"
+      ],
+      "react-native-webview": [
+        "./node_modules/react-native-webview",
+        "../../node_modules/react-native-webview",
+        "./src/types/shims/webview.d.ts"
+      ]
+    }
+  },
+  "include": [
+    "app/**/*.ts",
+    "app/**/*.tsx",
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "app.config.ts",
+    "nativewind-env.d.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    ".expo",
+    ".test-dist",
+    "src/types/shims"
+  ]
+}

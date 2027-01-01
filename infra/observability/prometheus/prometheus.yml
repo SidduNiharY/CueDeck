@@ -1,0 +1,44 @@
+global:
+  scrape_interval: 10s
+  evaluation_interval: 10s
+  scrape_timeout: 8s
+  external_labels:
+    cluster: cuedeck-local
+    environment: development
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: cuedeck-api
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - api:4000
+          - host.docker.internal:4000
+        labels:
+          service: cuedeck-api
+          component: control-plane
+
+  - job_name: cuedeck-worker
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - worker:8081
+          - host.docker.internal:8081
+        labels:
+          service: cuedeck-worker
+          component: media-pipeline
+
+  - job_name: rabbitmq
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - rabbitmq:15692
+        labels:
+          service: rabbitmq
+          component: message-broker

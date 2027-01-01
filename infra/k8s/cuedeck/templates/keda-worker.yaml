@@ -1,0 +1,63 @@
+{{- if .Values.worker.keda.enabled }}
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: {{ include "cuedeck.fullname" . }}-rabbitmq-auth
+  labels:
+    {{- include "cuedeck.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  secretTargetRef:
+    - parameter: host
+      name: {{ include "cuedeck.secretName" . }}
+      key: RABBITMQ_URL
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ include "cuedeck.fullname" . }}-worker-scaler
+  labels:
+    {{- include "cuedeck.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "cuedeck.fullname" . }}-worker
+  pollingInterval: {{ .Values.worker.keda.pollingInterval }}
+  cooldownPeriod: {{ .Values.worker.keda.cooldownPeriod }}
+  minReplicaCount: {{ .Values.worker.keda.minReplicaCount }}
+  maxReplicaCount: {{ .Values.worker.keda.maxReplicaCount }}
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: 0
+          policies:
+            - type: Pods
+              value: 4
+              periodSeconds: 15
+        scaleDown:
+          stabilizationWindowSeconds: 90
+          policies:
+            - type: Pods
+              value: 2
+              periodSeconds: 60
+  triggers:
+    - type: rabbitmq
+      metadata:
+        protocol: {{ .Values.worker.keda.rabbitmqProtocol | quote }}
+        queueName: {{ .Values.worker.keda.metadataQueueName | quote }}
+        mode: QueueLength
+        value: {{ .Values.worker.keda.metadataQueueLength | quote }}
+      authenticationRef:
+        name: {{ include "cuedeck.fullname" . }}-rabbitmq-auth
+    - type: rabbitmq
+      metadata:
+        protocol: {{ .Values.worker.keda.rabbitmqProtocol | quote }}
+        queueName: {{ .Values.worker.keda.coverQueueName | quote }}
+        mode: QueueLength
+        value: {{ .Values.worker.keda.coverQueueLength | quote }}
+      authenticationRef:
+        name: {{ include "cuedeck.fullname" . }}-rabbitmq-auth
+{{- end }}

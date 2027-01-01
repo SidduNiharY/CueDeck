@@ -6,6 +6,8 @@ node_modules/
 # Build & Monorepo caches
 .turbo/
 .next/
+.output/
+.wxt/
 out/
 dist/
 build/

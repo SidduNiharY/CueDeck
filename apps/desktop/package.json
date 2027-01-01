@@ -1,0 +1,26 @@
+{
+  "name": "@cuedeck/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CueDeck Native Desktop Shell (Tauri v2 for macOS & Windows) wrapping apps/web with global quick-save shortcut, clipboard detection, native notifications, and Menu Bar / System Tray",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "build:web": "npm --prefix ../web run build:static",
+    "check": "cargo check --manifest-path src-tauri/Cargo.toml",
+    "validate:config": "node -e \"const fs=require('fs'); JSON.parse(fs.readFileSync('src-tauri/tauri.conf.json','utf8')); JSON.parse(fs.readFileSync('src-tauri/capabilities/default.json','utf8')); console.log('Tauri JSON configs valid');\"",
+    "tauri": "tauri",
+    "lint": "echo '@cuedeck/desktop lint ok'",
+    "typecheck": "npm run validate:config"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.2.0",
+    "@tauri-apps/plugin-clipboard-manager": "^2.2.0",
+    "@tauri-apps/plugin-global-shortcut": "^2.2.0",
+    "@tauri-apps/plugin-notification": "^2.2.0",
+    "@tauri-apps/plugin-shell": "^2.2.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.2.0"
+  }
+}

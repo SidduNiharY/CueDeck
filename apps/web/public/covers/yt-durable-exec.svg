@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="960" y2="540" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#171619"/>
+      <stop offset="55%" stop-color="#1E1B1A"/>
+      <stop offset="100%" stop-color="#2B1F1B"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="72%" cy="32%" r="48%">
+      <stop offset="0%" stop-color="#EA7A45" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#EA7A45" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#ffffff" stroke-opacity="0.035" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="960" height="540" fill="url(#bg)"/>
+  <rect width="960" height="540" fill="url(#grid)"/>
+  <rect width="960" height="540" fill="url(#glow)"/>
+  <!-- Editorial corner mark -->
+  <text x="56" y="114" fill="#A8A49C" font-family="ui-monospace, monospace" font-size="13" letter-spacing="2">SYSTEMS CONF · KEYNOTE 04</text>
+  <rect x="820" y="42" width="88" height="26" rx="13" fill="#EA7A45" fill-opacity="0.16" stroke="#EA7A45" stroke-opacity="0.4"/>
+  <text x="864" y="59" text-anchor="middle" fill="#F29E74" font-family="ui-monospace, monospace" font-size="11" font-weight="600">WAL + REPLAY</text>
+  <!-- Title -->
+  <text x="56" y="182" fill="#F3F1EC" font-family="Georgia, serif" font-size="56" font-weight="500" letter-spacing="-1.5">Durable</text>
+  <text x="56" y="242" fill="#F3F1EC" font-family="Georgia, serif" font-size="56" font-weight="500" letter-spacing="-1.5">Execution Engines</text>
+  <text x="56" y="286" fill="#A8A49C" font-family="system-ui, sans-serif" font-size="20">Write-ahead logs, deterministic replay &amp; failure recovery</text>
+  <!-- Stylized WAL Timeline Diagram -->
+  <g transform="translate(56, 336)">
+    <line x1="0" y1="42" x2="848" y2="42" stroke="#ffffff" stroke-opacity="0.14" stroke-width="1.5"/>
+    <rect x="0" y="14" width="144" height="56" rx="10" fill="#232225" stroke="#ffffff" stroke-opacity="0.14"/>
+    <text x="20" y="37" fill="#EA7A45" font-family="ui-monospace, monospace" font-size="11">SEQ 001</text>
+    <text x="20" y="56" fill="#F3F1EC" font-family="system-ui, sans-serif" font-size="14" font-weight="600">enqueue()</text>
+
+    <path d="M 144 42 L 176 42" stroke="#EA7A45" stroke-width="2"/>
+    <circle cx="160" cy="42" r="3" fill="#EA7A45"/>
+
+    <rect x="176" y="14" width="160" height="56" rx="10" fill="#232225" stroke="#EA7A45" stroke-opacity="0.55"/>
+    <text x="196" y="37" fill="#F29E74" font-family="ui-monospace, monospace" font-size="11">SEQ 002 · CHECKPOINT</text>
+    <text x="196" y="56" fill="#F3F1EC" font-family="system-ui, sans-serif" font-size="14" font-weight="600">fetchMetadata()</text>
+
+    <path d="M 336 42 L 368 42" stroke="#EA7A45" stroke-width="2"/>
+    <circle cx="352" cy="42" r="3" fill="#EA7A45"/>
+
+    <rect x="368" y="14" width="168" height="56" rx="10" fill="#232225" stroke="#ffffff" stroke-opacity="0.14"/>
+    <text x="388" y="37" fill="#58B894" font-family="ui-monospace, monospace" font-size="11">SEQ 003 · COMMITTED</text>
+    <text x="388" y="56" fill="#F3F1EC" font-family="system-ui, sans-serif" font-size="14" font-weight="600">optimizeWebP()</text>
+
+    <path d="M 536 42 L 568 42" stroke="#ffffff" stroke-opacity="0.28" stroke-dasharray="4 4" stroke-width="1.5"/>
+
+    <rect x="568" y="14" width="136" height="56" rx="10" fill="#1D1B1C" stroke="#FBBF24" stroke-opacity="0.45" stroke-dasharray="5 3"/>
+    <text x="588" y="37" fill="#FBBF24" font-family="ui-monospace, monospace" font-size="11">REPLAY @ 14:32</text>
+    <text x="588" y="56" fill="#E6E4DF" font-family="system-ui, sans-serif" font-size="14" font-weight="500">indexSearch()</text>
+
+    <rect x="728" y="14" width="120" height="56" rx="10" fill="#262321" stroke="#ffffff" stroke-opacity="0.1"/>
+    <text x="748" y="37" fill="#7B7770" font-family="ui-monospace, monospace" font-size="11">SEQ 005</text>
+    <text x="748" y="56" fill="#A8A49C" font-family="system-ui, sans-serif" font-size="14" font-weight="500">emitLive()</text>
+  </g>
+</svg>

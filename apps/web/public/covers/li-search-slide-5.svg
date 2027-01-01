@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" fill="none">
+  <rect width="960" height="600" fill="#131921"/>
+  <text x="72" y="88" fill="#58B894" font-family="ui-monospace, monospace" font-size="14" font-weight="600">SLIDE 5 / 5 · CHECKLIST</text>
+  <text x="72" y="158" fill="#F3F1EC" font-family="Georgia, serif" font-size="48" font-weight="500">Ship fast search without bloat</text>
+  <g transform="translate(72, 224)" font-family="system-ui, sans-serif" font-size="22" fill="#E6EBF0">
+    <circle cx="14" cy="22" r="10" fill="#58B894" fill-opacity="0.2" stroke="#58B894"/><text x="40" y="29">Separate indexes: media_items, transcripts, highlights</text>
+    <circle cx="14" cy="84" r="10" fill="#58B894" fill-opacity="0.2" stroke="#58B894"/><text x="40" y="91">Filter strictly by user_id before scoring</text>
+    <circle cx="14" cy="146" r="10" fill="#58B894" fill-opacity="0.2" stroke="#58B894"/><text x="40" y="153">Index asynchronously via RabbitMQ ingest.search queue</text>
+    <circle cx="14" cy="208" r="10" fill="#58B894" fill-opacity="0.2" stroke="#58B894"/><text x="40" y="215">Fallback gracefully to Postgres ILIKE during cold starts</text>
+  </g>
+</svg>

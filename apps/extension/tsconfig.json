@@ -1,0 +1,31 @@
+{
+  "extends": "../../packages/config/tsconfig.react.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@/src/*": ["./src/*"],
+      "@/*": ["./*"],
+      "@cuedeck/types": ["../../packages/types/dist/index.d.ts"],
+      "@cuedeck/api-client": ["../../packages/api-client/dist/index.d.ts"],
+      "@cuedeck/sync": ["../../packages/sync/dist/index.d.ts"],
+      "@cuedeck/ui-tokens": ["../../packages/ui-tokens/dist/index.d.ts"]
+    },
+    "types": ["chrome", "node", "vitest/globals"],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "isolatedModules": true
+  },
+  "include": [
+    "entrypoints/**/*.ts",
+    "entrypoints/**/*.tsx",
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "wxt.config.ts",
+    "vitest.config.ts",
+    ".wxt/wxt.d.ts"
+  ],
+  "exclude": ["node_modules", ".output", "dist"]
+}

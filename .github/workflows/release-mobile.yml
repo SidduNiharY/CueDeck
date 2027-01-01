@@ -1,0 +1,142 @@
+name: Release Mobile (Expo EAS iOS & Android)
+
+on:
+  push:
+    tags:
+      - "mobile-v*"
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: "Target platform"
+        required: true
+        default: "all"
+        type: choice
+        options:
+          - all
+          - ios
+          - android
+      profile:
+        description: "EAS build profile"
+        required: true
+        default: "production"
+        type: choice
+        options:
+          - preview
+          - production
+      auto_submit:
+        description: "Submit to App Store / Google Play after build"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: release-mobile-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "20"
+  PNPM_VERSION: "9"
+
+jobs:
+  mobile-checks:
+    name: Typecheck Mobile App & Shared Packages
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: |
+          if [ -f pnpm-lock.yaml ]; then
+            pnpm install --frozen-lockfile
+          else
+            pnpm install --no-frozen-lockfile
+          fi
+
+      - name: Build shared workspace packages
+        run: pnpm --filter "./packages/*" build
+
+      - name: Typecheck Expo mobile app
+        run: pnpm --filter ./apps/mobile typecheck
+
+  eas-build:
+    name: Expo EAS Build (${{ matrix.target }})
+    needs: [mobile-checks]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - ios
+          - android
+    if: >-
+      github.event_name != 'workflow_dispatch' ||
+      inputs.platform == 'all' ||
+      inputs.platform == matrix.target
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Setup Expo & EAS CLI
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Install dependencies
+        run: |
+          if [ -f pnpm-lock.yaml ]; then
+            pnpm install --frozen-lockfile
+          else
+            pnpm install --no-frozen-lockfile
+          fi
+
+      - name: Trigger EAS Build (${{ matrix.target }})
+        working-directory: apps/mobile
+        env:
+          EAS_NO_VCS: "0"
+          EXPO_PUBLIC_API_URL: ${{ vars.CUEDECK_API_URL || 'https://api.cuedeck.app/api/v1' }}
+          EXPO_PUBLIC_WS_URL: ${{ vars.CUEDECK_WS_URL || 'wss://api.cuedeck.app/ws' }}
+        run: |
+          PROFILE="${{ github.event_name == 'workflow_dispatch' && inputs.profile || 'production' }}"
+          eas build \
+            --platform "${{ matrix.target }}" \
+            --profile "${PROFILE}" \
+            --non-interactive \
+            --no-wait
+
+      - name: Optional EAS Submit (${{ matrix.target }})
+        if: github.event_name == 'workflow_dispatch' && inputs.auto_submit == true
+        working-directory: apps/mobile
+        run: |
+          PROFILE="${{ inputs.profile || 'production' }}"
+          eas submit \
+            --platform "${{ matrix.target }}" \
+            --profile "${PROFILE}" \
+            --latest \
+            --non-interactive

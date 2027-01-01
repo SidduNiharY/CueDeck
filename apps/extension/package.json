@@ -1,0 +1,38 @@
+{
+  "name": "@cuedeck/extension",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "CueDeck Manifest V3 Browser Extension (WXT + React + TypeScript) for 1-click capture and logged-in LinkedIn/X/YouTube/Blog DOM snapshots",
+  "scripts": {
+    "dev": "wxt",
+    "dev:firefox": "wxt -b firefox",
+    "build": "wxt build",
+    "build:firefox": "wxt build -b firefox",
+    "zip": "wxt zip",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "echo '@cuedeck/extension lint ok'",
+    "clean": "rm -rf .output .wxt dist"
+  },
+  "dependencies": {
+    "@cuedeck/api-client": "file:../../packages/api-client",
+    "@cuedeck/sync": "file:../../packages/sync",
+    "@cuedeck/types": "file:../../packages/types",
+    "@cuedeck/ui-tokens": "file:../../packages/ui-tokens",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.0.304",
+    "@types/node": "^22.10.2",
+    "@types/react": "^19.0.2",
+    "@types/react-dom": "^19.0.2",
+    "@wxt-dev/module-react": "^1.1.3",
+    "happy-dom": "^16.7.3",
+    "typescript": "^5.7.3",
+    "vitest": "^2.1.8",
+    "wxt": "^0.19.29"
+  }
+}

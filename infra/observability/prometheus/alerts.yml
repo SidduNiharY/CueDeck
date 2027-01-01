@@ -1,0 +1,83 @@
+groups:
+  - name: cuedeck_pipeline_alerts
+    interval: 15s
+    rules:
+      - alert: CueDeckDeadLetterQueueNonEmpty
+        expr: sum(rabbitmq_queue_messages_ready{queue="ingest.dlq"}) > 0
+        for: 30s
+        labels:
+          severity: critical
+          service: cuedeck-worker
+          queue: ingest.dlq
+        annotations:
+          summary: "CueDeck DLQ has {{ $value }} failed ingestion message(s)"
+          description: "Dead letter queue ingest.dlq depth is {{ $value }} (> 0). Inspect failed jobs and replay via POST /api/v1/admin/dlq/replay."
+
+      - alert: CueDeckIngestionFailureRateHigh
+        expr: |
+          (
+            sum(rate(cuedeck_ingest_jobs_total{status=~"failed|failure|dlq|error"}[5m]))
+            /
+            clamp_min(sum(rate(cuedeck_ingest_jobs_total[5m])), 0.001)
+          ) > 0.05
+          and
+          sum(rate(cuedeck_ingest_jobs_total[5m])) > 0
+        for: 2m
+        labels:
+          severity: warning
+          service: cuedeck-worker
+        annotations:
+          summary: "CueDeck ingestion failure rate above 5% ({{ $value | humanizePercentage }})"
+          description: "More than 5% of media ingestion jobs failed over the last 5 minutes. Check extractor logs by platform in Loki."
+
+      - alert: CueDeckRabbitMQQueueLagHigh
+        expr: sum(rabbitmq_queue_messages_ready{queue=~"ingest\\.(metadata|cover|search)"}) > 100
+        for: 2m
+        labels:
+          severity: warning
+          service: rabbitmq
+        annotations:
+          summary: "CueDeck RabbitMQ ingest backlog exceeded 100 messages ({{ $value }})"
+          description: "Combined ready messages across ingest.metadata, ingest.cover, and ingest.search is {{ $value }}. Verify KEDA worker autoscaling or worker throughput."
+
+      - alert: CueDeckSearchP99LatencyHigh
+        expr: |
+          histogram_quantile(
+            0.99,
+            sum by (le) (rate(cuedeck_search_duration_seconds_bucket[5m]))
+          ) > 0.15
+        for: 2m
+        labels:
+          severity: warning
+          service: cuedeck-api
+        annotations:
+          summary: "CueDeck search p99 latency exceeded 150ms ({{ $value | humanizeDuration }})"
+          description: "Full-text and transcript search p99 latency is above the 150ms SLO. Check Meilisearch health and index sizes."
+
+      - alert: CueDeckSaveApiP99LatencyHigh
+        expr: |
+          histogram_quantile(
+            0.99,
+            sum by (le) (rate(cuedeck_http_request_duration_seconds_bucket{method="POST",route=~"/api/v1/items.*"}[5m]))
+          ) > 0.15
+        for: 2m
+        labels:
+          severity: warning
+          service: cuedeck-api
+        annotations:
+          summary: "CueDeck POST /api/v1/items p99 latency exceeded 150ms ({{ $value | humanizeDuration }})"
+          description: "1-tap capture save endpoint exceeded the 150ms p99 target. Check PostgreSQL write latency and RabbitMQ publish path."
+
+      - alert: CueDeckCoverProcessingSlow
+        expr: |
+          histogram_quantile(
+            0.99,
+            sum by (le) (rate(cuedeck_cover_processing_duration_seconds_bucket[5m]))
+          ) > 5
+        for: 5m
+        labels:
+          severity: warning
+          service: cuedeck-worker
+        annotations:
+          summary: "CueDeck WebP cover optimization p99 latency above 5s ({{ $value | humanizeDuration }})"
+          description: "Cover download, WebP resize/encode, blurhash, and MinIO upload latency is degraded."

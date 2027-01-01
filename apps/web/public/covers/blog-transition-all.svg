@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" fill="none">
+  <rect width="960" height="600" fill="#F8F5EE"/>
+  <text x="72" y="92" fill="#C2410C" font-family="ui-monospace, monospace" font-size="14" font-weight="600" letter-spacing="1.6">DESIGN ENGINEERING NOTE</text>
+  <text x="72" y="168" fill="#1C1917" font-family="Georgia, serif" font-size="52" font-weight="500" letter-spacing="-1.4">cubic-bezier(0.23, 1, 0.32, 1)</text>
+  <!-- Motion curve graph -->
+  <g transform="translate(72, 232)">
+    <rect width="816" height="296" rx="18" fill="#FFFFFF" stroke="#1C1917" stroke-opacity="0.09"/>
+    <line x1="72" y1="236" x2="744" y2="236" stroke="#1C1917" stroke-opacity="0.12"/>
+    <line x1="72" y1="56" x2="72" y2="236" stroke="#1C1917" stroke-opacity="0.12"/>
+    <!-- Weak ease-in (dashed) -->
+    <path d="M 72 236 C 340 236, 560 156, 744 56" stroke="#A8A29E" stroke-width="2.5" stroke-dasharray="8 8" fill="none"/>
+    <!-- Strong custom ease-out -->
+    <path d="M 72 236 C 210 56, 310 56, 744 56" stroke="#C2410C" stroke-width="4" fill="none"/>
+    <circle cx="210" cy="56" r="7" fill="#FFFFFF" stroke="#C2410C" stroke-width="3"/>
+    <circle cx="72" cy="236" r="6" fill="#C2410C"/>
+    <circle cx="744" cy="56" r="6" fill="#C2410C"/>
+    <text x="234" y="92" fill="#C2410C" font-family="ui-monospace, monospace" font-size="14" font-weight="600">snappy ease-out (160ms)</text>
+    <text x="480" y="212" fill="#78716C" font-family="ui-monospace, monospace" font-size="13">sluggish ease-in (avoid)</text>
+  </g>
+</svg>

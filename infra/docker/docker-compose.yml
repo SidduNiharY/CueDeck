@@ -1,0 +1,371 @@
+name: cuedeck
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: cuedeck-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-cuedeck}
+      POSTGRES_USER: ${POSTGRES_USER:-cuedeck}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cuedeck_dev_password}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - cuedeck_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cuedeck} -d ${POSTGRES_DB:-cuedeck}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    networks:
+      - cuedeck-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: cuedeck-redis
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --maxmemory
+      - 256mb
+      - --maxmemory-policy
+      - allkeys-lru
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - cuedeck_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    networks:
+      - cuedeck-net
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: cuedeck-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-cuedeck}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:-cuedeck_dev_password}
+      RABBITMQ_DEFAULT_VHOST: /
+    ports:
+      - "${RABBITMQ_PORT:-5672}:5672"
+      - "${RABBITMQ_MGMT_PORT:-15672}:15672"
+      - "${RABBITMQ_PROM_PORT:-15692}:15692"
+    volumes:
+      - cuedeck_rabbitmq_data:/var/lib/rabbitmq
+      - ./rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    networks:
+      - cuedeck-net
+
+  minio:
+    image: minio/minio:latest
+    container_name: cuedeck-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-cuedeck}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-cuedeck_dev_password}
+    ports:
+      - "${MINIO_API_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - cuedeck_minio_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/minio/health/live || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    networks:
+      - cuedeck-net
+
+  minio-init:
+    image: minio/mc:latest
+    container_name: cuedeck-minio-init
+    restart: "no"
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-cuedeck}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-cuedeck_dev_password}
+      MINIO_BUCKET: ${MINIO_BUCKET:-cuedeck-media}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -eu
+        mc alias set local http://minio:9000 "$${MINIO_ROOT_USER}" "$${MINIO_ROOT_PASSWORD}"
+        mc mb --ignore-existing "local/$${MINIO_BUCKET}"
+        mc anonymous set download "local/$${MINIO_BUCKET}"
+        echo "MinIO bucket '$${MINIO_BUCKET}' initialized with public-read (download) policy."
+    networks:
+      - cuedeck-net
+
+  meilisearch:
+    image: getmeili/meilisearch:v1.11
+    container_name: cuedeck-meilisearch
+    restart: unless-stopped
+    environment:
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:-cuedeck_meili_master_key}
+      MEILI_ENV: ${MEILI_ENV:-development}
+      MEILI_NO_ANALYTICS: "true"
+      MEILI_HTTP_ADDR: "0.0.0.0:7700"
+    ports:
+      - "${MEILI_PORT:-7700}:7700"
+    volumes:
+      - cuedeck_meilisearch_data:/meili_data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:7700/health | grep -q available || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    networks:
+      - cuedeck-net
+
+  loki:
+    image: grafana/loki:3.2.1
+    container_name: cuedeck-loki
+    restart: unless-stopped
+    command: -config.file=/etc/loki/local-config.yaml
+    ports:
+      - "${LOKI_PORT:-3100}:3100"
+    volumes:
+      - ../observability/loki/loki-config.yml:/etc/loki/local-config.yaml:ro
+      - cuedeck_loki_data:/loki
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:3100/ready || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    networks:
+      - cuedeck-net
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: cuedeck-prometheus
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --web.enable-lifecycle
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ../observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../observability/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - cuedeck_prometheus_data:/prometheus
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:9090/-/healthy || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    networks:
+      - cuedeck-net
+
+  grafana:
+    image: grafana/grafana:11.3.1
+    container_name: cuedeck-grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-cuedeck_admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/cuedeck-pipeline.json
+      GF_SERVER_ROOT_URL: http://localhost:3001
+    ports:
+      - "${GRAFANA_PORT:-3001}:3000"
+    volumes:
+      - ../observability/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ../observability/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ../observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - cuedeck_grafana_data:/var/lib/grafana
+    depends_on:
+      prometheus:
+        condition: service_healthy
+      loki:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    networks:
+      - cuedeck-net
+
+  # =========================================================================
+  # Full Self-Hosted Application Stack (run with: docker compose --profile full up -d)
+  # =========================================================================
+
+  api:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.api
+    image: cuedeck/api:local
+    container_name: cuedeck-api
+    profiles: ["full"]
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-cuedeck}:${POSTGRES_PASSWORD:-cuedeck_dev_password}@postgres:5432/${POSTGRES_DB:-cuedeck}
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-cuedeck}:${RABBITMQ_PASS:-cuedeck_dev_password}@rabbitmq:5672/
+      MEILISEARCH_URL: http://meilisearch:7700
+      MEILISEARCH_KEY: ${MEILI_MASTER_KEY:-cuedeck_meili_master_key}
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:-cuedeck_meili_master_key}
+      MEILISEARCH_API_KEY: ${MEILI_MASTER_KEY:-cuedeck_meili_master_key}
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_PORT: 9000
+      MINIO_USE_SSL: "false"
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-cuedeck}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-cuedeck_dev_password}
+      MINIO_BUCKET: ${MINIO_BUCKET:-cuedeck-media}
+      MINIO_PUBLIC_URL: ${MINIO_PUBLIC_URL:-http://localhost:9000}
+      JWT_SECRET: ${JWT_SECRET:-cuedeck_dev_jwt_secret_change_in_production}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-cuedeck_dev_refresh_secret_change_in_production}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:1420,tauri://localhost}
+      OTEL_SERVICE_NAME: cuedeck-api
+    ports:
+      - "${API_PORT:-4000}:4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+      meilisearch:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:4000/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks:
+      - cuedeck-net
+
+  worker:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.worker
+    image: cuedeck/worker:local
+    container_name: cuedeck-worker
+    profiles: ["full"]
+    restart: unless-stopped
+    environment:
+      PORT: 8081
+      HEALTH_PORT: 8081
+      DATABASE_URL: postgresql://${POSTGRES_USER:-cuedeck}:${POSTGRES_PASSWORD:-cuedeck_dev_password}@postgres:5432/${POSTGRES_DB:-cuedeck}?sslmode=disable
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-cuedeck}:${RABBITMQ_PASS:-cuedeck_dev_password}@rabbitmq:5672/
+      MEILISEARCH_URL: http://meilisearch:7700
+      MEILISEARCH_API_KEY: ${MEILI_MASTER_KEY:-cuedeck_meili_master_key}
+      MINIO_ENDPOINT: minio:9000
+      MINIO_USE_SSL: "false"
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-cuedeck}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-cuedeck_dev_password}
+      MINIO_BUCKET: ${MINIO_BUCKET:-cuedeck-media}
+      MINIO_PUBLIC_URL: ${MINIO_PUBLIC_URL:-http://localhost:9000}/${MINIO_BUCKET:-cuedeck-media}
+      YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-8}
+      OTEL_SERVICE_NAME: cuedeck-worker
+    ports:
+      - "${WORKER_PORT:-8081}:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+      meilisearch:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:8081/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - cuedeck-net
+
+  web:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.web
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000/api/v1}
+        NEXT_PUBLIC_WS_URL: ${NEXT_PUBLIC_WS_URL:-ws://localhost:4000/ws}
+        NEXT_PUBLIC_MEDIA_URL: ${NEXT_PUBLIC_MEDIA_URL:-http://localhost:9000/cuedeck-media}
+    image: cuedeck/web:local
+    container_name: cuedeck-web
+    profiles: ["full"]
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      HOSTNAME: 0.0.0.0
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000/api/v1}
+      NEXT_PUBLIC_WS_URL: ${NEXT_PUBLIC_WS_URL:-ws://localhost:4000/ws}
+      NEXT_PUBLIC_MEDIA_URL: ${NEXT_PUBLIC_MEDIA_URL:-http://localhost:9000/cuedeck-media}
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:3000 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks:
+      - cuedeck-net
+
+networks:
+  cuedeck-net:
+    driver: bridge
+
+volumes:
+  cuedeck_postgres_data:
+  cuedeck_redis_data:
+  cuedeck_rabbitmq_data:
+  cuedeck_minio_data:
+  cuedeck_meilisearch_data:
+  cuedeck_loki_data:
+  cuedeck_prometheus_data:
+  cuedeck_grafana_data:

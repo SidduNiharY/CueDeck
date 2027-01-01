@@ -1,0 +1,25 @@
+{
+  "name": "@cuedeck/config",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Shared TypeScript and ESLint configuration presets for CueDeck monorepo",
+  "files": [
+    "tsconfig.*.json",
+    "eslint/*"
+  ],
+  "exports": {
+    "./tsconfig/base": "./tsconfig.base.json",
+    "./tsconfig/library": "./tsconfig.library.json",
+    "./tsconfig/nextjs": "./tsconfig.nextjs.json",
+    "./tsconfig/node": "./tsconfig.node.json",
+    "./tsconfig/react": "./tsconfig.react.json",
+    "./eslint/base": "./eslint/base.mjs",
+    "./eslint/nextjs": "./eslint/nextjs.mjs",
+    "./eslint/nestjs": "./eslint/nestjs.mjs"
+  },
+  "scripts": {
+    "build": "echo '@cuedeck/config is config-only'",
+    "typecheck": "echo '@cuedeck/config is config-only'",
+    "lint": "echo '@cuedeck/config is config-only'"
+  }
+}

@@ -1,0 +1,49 @@
+# syntax=docker/dockerfile:1.7
+# Production multi-stage Dockerfile for CueDeck NestJS Core API
+
+FROM node:20-alpine AS base
+WORKDIR /app
+RUN apk add --no-cache libc6-compat wget \
+    && npm install -g pnpm@9
+
+FROM base AS deps
+COPY package.json pnpm-workspace.yaml turbo.json tsconfig.base.json ./
+COPY pnpm-lock.yaml* ./
+COPY packages/types/package.json ./packages/types/package.json
+COPY packages/config/package.json ./packages/config/package.json
+COPY services/api/package.json ./services/api/package.json
+RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
+    if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile; else pnpm install --no-frozen-lockfile; fi
+
+FROM deps AS builder
+COPY packages ./packages
+COPY services/api ./services/api
+RUN mkdir -p services/api/drizzle \
+    && pnpm --filter @cuedeck/types build \
+    && pnpm --filter ./services/api build
+
+FROM node:20-alpine AS runner
+WORKDIR /app
+ENV NODE_ENV=production \
+    PORT=4000
+
+RUN apk add --no-cache wget \
+    && addgroup --system --gid 1001 cuedeck \
+    && adduser --system --uid 1001 --ingroup cuedeck cuedeck
+
+COPY --from=builder --chown=cuedeck:cuedeck /app/package.json ./package.json
+COPY --from=builder --chown=cuedeck:cuedeck /app/pnpm-workspace.yaml ./pnpm-workspace.yaml
+COPY --from=builder --chown=cuedeck:cuedeck /app/node_modules ./node_modules
+COPY --from=builder --chown=cuedeck:cuedeck /app/packages ./packages
+COPY --from=builder --chown=cuedeck:cuedeck /app/services/api/package.json ./services/api/package.json
+COPY --from=builder --chown=cuedeck:cuedeck /app/services/api/node_modules ./services/api/node_modules
+COPY --from=builder --chown=cuedeck:cuedeck /app/services/api/dist ./services/api/dist
+COPY --from=builder --chown=cuedeck:cuedeck /app/services/api/drizzle ./services/api/drizzle
+
+USER cuedeck
+EXPOSE 4000
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \
+    CMD wget --no-verbose --tries=1 --spider http://127.0.0.1:4000/healthz || exit 1
+
+CMD ["sh", "-c", "if [ -f services/api/dist/main.js ]; then exec node services/api/dist/main.js; else exec node services/api/dist/src/main.js; fi"]

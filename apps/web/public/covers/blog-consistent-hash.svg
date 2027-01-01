@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" fill="none">
+  <rect width="960" height="600" fill="#ECE8DF"/>
+  <text x="72" y="96" fill="#57534E" font-family="ui-monospace, monospace" font-size="14" letter-spacing="1.6">ARCHIVAL READING · DISTRIBUTED SYSTEMS</text>
+  <text x="72" y="176" fill="#1C1917" font-family="Georgia, serif" font-size="56" font-weight="500" letter-spacing="-1.6">Consistent</text>
+  <text x="72" y="238" fill="#1C1917" font-family="Georgia, serif" font-size="56" font-weight="500" letter-spacing="-1.6">Hashing</text>
+  <text x="72" y="294" fill="#57534E" font-family="Georgia, serif" font-size="30" font-style="italic">&amp; Virtual Nodes</text>
+  <text x="72" y="492" fill="#78716C" font-family="ui-monospace, monospace" font-size="14">0x00000000 → 0xFFFFFFFF · K/N remapped</text>
+  <!-- Hash Ring -->
+  <g transform="translate(650, 312)">
+    <circle r="186" stroke="#1C1917" stroke-opacity="0.14" stroke-width="2"/>
+    <circle r="142" stroke="#1C1917" stroke-opacity="0.06" stroke-width="1" stroke-dasharray="6 6"/>
+    <path d="M 0 -186 A 186 186 0 0 1 168 -78" stroke="#C2410C" stroke-width="4"/>
+    <circle cx="0" cy="-186" r="12" fill="#1C1917"/>
+    <circle cx="168" cy="-78" r="10" fill="#C2410C"/>
+    <circle cx="114" cy="147" r="12" fill="#2D7A5E"/>
+    <circle cx="-132" cy="131" r="12" fill="#1D67A8"/>
+    <circle cx="-176" cy="-60" r="10" fill="#57534E"/>
+    <text x="0" y="8" text-anchor="middle" fill="#1C1917" font-family="ui-monospace, monospace" font-size="18" font-weight="600">2³² RING</text>
+  </g>
+</svg>
