@@ -13,63 +13,33 @@ import (
 	"github.com/cuedeck/worker/internal/model"
 )
 
-const (
-	IndexMediaItems  = "media_items"
-	IndexTranscripts = "transcripts"
-	IndexHighlights  = "highlights"
-)
+// IndexMediaItems is the single unified Meilisearch index in CueDeck v2.
+const IndexMediaItems = "media_items"
 
 // MediaItemDoc is the document schema stored in the Meilisearch media_items index.
 type MediaItemDoc struct {
-	ID              string `json:"id"`
-	UserID          string `json:"user_id"`
-	SourceType      string `json:"source_type"`
-	CanonicalURL    string `json:"canonical_url"`
-	Title           string `json:"title"`
-	AuthorName      string `json:"author_name"`
-	AuthorHandle    string `json:"author_handle,omitempty"`
-	PreviewExcerpt  string `json:"preview_excerpt"`
-	ReaderMarkdown  string `json:"reader_markdown"`
-	CoverImageKey   string `json:"cover_image_key,omitempty"`
-	CoverBlurhash   string `json:"cover_blurhash,omitempty"`
-	DurationSeconds *int     `json:"duration_seconds,omitempty"`
-	ReadTimeSeconds *int     `json:"read_time_seconds,omitempty"`
-	Tags            []string `json:"tags,omitempty"`
-	Status          string   `json:"status"`
-	IngestStatus    string `json:"ingest_status"`
-	CreatedAt       int64  `json:"created_at"`
-	UpdatedAt       int64  `json:"updated_at"`
-}
-
-// TranscriptDoc is the document schema stored in the Meilisearch transcripts index.
-// Each document represents a timestamped segment (or grouped short segments) enabling
-// instant jump-to-timestamp search hits.
-type TranscriptDoc struct {
-	ID         string  `json:"id"`
-	ItemID     string  `json:"item_id"`
-	UserID     string  `json:"user_id"`
-	Title      string  `json:"title"`
-	SourceType string  `json:"source_type"`
-	CoverURL   string  `json:"cover_url,omitempty"`
-	StartSec   float64 `json:"start_sec"`
-	EndSec     float64 `json:"end_sec"`
-	Text       string  `json:"text"`
-}
-
-// HighlightDoc is the document schema stored in the Meilisearch highlights index.
-type HighlightDoc struct {
-	ID               string  `json:"id"`
-	ItemID           string  `json:"item_id"`
-	UserID           string  `json:"user_id"`
-	ItemTitle        string  `json:"item_title"`
-	SourceType       string  `json:"source_type"`
-	Kind             string  `json:"kind"`
-	QuoteText        string  `json:"quote_text"`
-	Note             string  `json:"note"`
-	Color            string  `json:"color"`
-	StartOffsetOrSec float64 `json:"start_offset_or_sec"`
-	EndOffsetOrSec   float64 `json:"end_offset_or_sec"`
-	CreatedAt        int64   `json:"created_at"`
+	ID                string   `json:"id"`
+	UserID            string   `json:"user_id"`
+	SourceType        string   `json:"source_type"`
+	CanonicalURL      string   `json:"canonical_url,omitempty"`
+	Domain            string   `json:"domain"`
+	Title             string   `json:"title"`
+	AuthorName        string   `json:"author_name"`
+	AuthorHandle      string   `json:"author_handle,omitempty"`
+	SavedExcerpt      string   `json:"saved_excerpt"`
+	IdeaNotes         string   `json:"idea_notes"`
+	IdeaChecklistText string   `json:"idea_checklist_text"`
+	IsIdea            bool     `json:"is_idea"`
+	IdeaStatus        string   `json:"idea_status"`
+	IdeaPriority      string   `json:"idea_priority"`
+	Tags              []string `json:"tags,omitempty"`
+	CoverURL          string   `json:"cover_url,omitempty"`
+	CoverBlurhash     string   `json:"cover_blurhash,omitempty"`
+	DurationSeconds   *int     `json:"duration_seconds,omitempty"`
+	ReadTimeSeconds   *int     `json:"read_time_seconds,omitempty"`
+	IngestStatus      string   `json:"ingest_status"`
+	CreatedAt         int64    `json:"created_at"`
+	UpdatedAt         int64    `json:"updated_at"`
 }
 
 // Indexer abstracts Meilisearch operations for unit testing.
@@ -77,8 +47,7 @@ type Indexer interface {
 	Ping(ctx context.Context) error
 	EnsureIndexes(ctx context.Context) error
 	IndexMediaItem(ctx context.Context, item *model.MediaItem) error
-	IndexTranscript(ctx context.Context, item *model.MediaItem) error
-	IndexHighlights(ctx context.Context, item *model.MediaItem, highlights []model.Highlight) error
+	DeleteMediaItem(ctx context.Context, itemID string) error
 }
 
 // Client is a lightweight HTTP client for Meilisearch v1.x.
@@ -119,200 +88,98 @@ func (c *Client) Ping(ctx context.Context) error {
 	return nil
 }
 
-// EnsureIndexes idempotently creates indexes and configures searchable/filterable attributes.
+// EnsureIndexes idempotently creates and configures the single v2 media_items index.
 func (c *Client) EnsureIndexes(ctx context.Context) error {
-	defs := []struct {
-		uid      string
-		settings map[string]any
-	}{
-		{
-			uid: IndexMediaItems,
-			settings: map[string]any{
-				"searchableAttributes": []string{"title", "preview_excerpt", "reader_markdown", "author_name", "author_handle", "canonical_url", "tags"},
-				"filterableAttributes": []string{"user_id", "source_type", "status", "ingest_status", "duration_seconds", "read_time_seconds", "tags"},
-				"sortableAttributes":   []string{"created_at", "updated_at", "duration_seconds", "read_time_seconds"},
-			},
+	settings := map[string]any{
+		"searchableAttributes": []string{
+			"title",
+			"domain",
+			"author_name",
+			"tags",
+			"idea_notes",
+			"idea_checklist_text",
+			"saved_excerpt",
 		},
-		{
-			uid: IndexTranscripts,
-			settings: map[string]any{
-				"searchableAttributes": []string{"text", "title"},
-				"filterableAttributes": []string{"user_id", "item_id", "source_type"},
-				"sortableAttributes":   []string{"start_sec"},
-			},
+		"filterableAttributes": []string{
+			"user_id",
+			"source_type",
+			"is_idea",
+			"idea_status",
+			"idea_priority",
+			"tags",
+			"duration_seconds",
+			"read_time_seconds",
+			"ingest_status",
 		},
-		{
-			uid: IndexHighlights,
-			settings: map[string]any{
-				"searchableAttributes": []string{"quote_text", "note", "item_title"},
-				"filterableAttributes": []string{"user_id", "item_id", "kind", "color", "source_type"},
-				"sortableAttributes":   []string{"created_at", "start_offset_or_sec"},
-			},
+		"sortableAttributes": []string{
+			"created_at",
+			"updated_at",
+			"duration_seconds",
+			"read_time_seconds",
 		},
 	}
 
-	for _, d := range defs {
-		if err := c.doJSON(ctx, http.MethodPost, "/indexes", map[string]string{
-			"uid":        d.uid,
-			"primaryKey": "id",
-		}, true); err != nil {
-			return fmt.Errorf("create index %s: %w", d.uid, err)
-		}
-		if err := c.doJSON(ctx, http.MethodPatch, "/indexes/"+d.uid+"/settings", d.settings, false); err != nil {
-			return fmt.Errorf("configure index %s: %w", d.uid, err)
-		}
+	if err := c.doJSON(ctx, http.MethodPost, "/indexes", map[string]string{
+		"uid":        IndexMediaItems,
+		"primaryKey": "id",
+	}, true); err != nil {
+		return fmt.Errorf("create index %s: %w", IndexMediaItems, err)
+	}
+	if err := c.doJSON(ctx, http.MethodPatch, "/indexes/"+IndexMediaItems+"/settings", settings, false); err != nil {
+		return fmt.Errorf("configure index %s: %w", IndexMediaItems, err)
 	}
 	return nil
 }
 
 // IndexMediaItem pushes the formatted media_items document to Meilisearch.
 func (c *Client) IndexMediaItem(ctx context.Context, item *model.MediaItem) error {
-	doc := FormatMediaItemDoc(item)
+	doc := FormatMediaItemDoc(item, c.publicMediaURL)
 	return c.addDocuments(ctx, IndexMediaItems, []MediaItemDoc{doc})
 }
 
-// IndexTranscript deletes stale segments for itemID and indexes the current transcript segments.
-func (c *Client) IndexTranscript(ctx context.Context, item *model.MediaItem) error {
-	// Clear previous transcript segments for idempotency when re-enriching.
-	_ = c.doJSON(ctx, http.MethodPost, "/indexes/"+IndexTranscripts+"/documents/delete", map[string]any{
-		"filter": fmt.Sprintf("item_id = %q", item.ID),
-	}, false)
-
-	docs := FormatTranscriptDocs(item, c.publicMediaURL)
-	if len(docs) == 0 {
-		return nil
-	}
-	return c.addDocuments(ctx, IndexTranscripts, docs)
+// DeleteMediaItem removes a deleted item document from the media_items index.
+func (c *Client) DeleteMediaItem(ctx context.Context, itemID string) error {
+	return c.doJSON(ctx, http.MethodDelete, "/indexes/"+IndexMediaItems+"/documents/"+itemID, nil, false)
 }
 
-// IndexHighlights pushes highlight documents belonging to the given media item.
-func (c *Client) IndexHighlights(ctx context.Context, item *model.MediaItem, highlights []model.Highlight) error {
-	docs := FormatHighlightDocs(item, highlights)
-	if len(docs) == 0 {
-		return nil
-	}
-	return c.addDocuments(ctx, IndexHighlights, docs)
-}
-
-// FormatMediaItemDoc converts a domain MediaItem to its Meilisearch representation.
-func FormatMediaItemDoc(item *model.MediaItem) MediaItemDoc {
-	return MediaItemDoc{
-		ID:              item.ID,
-		UserID:          item.UserID,
-		SourceType:      string(item.SourceType),
-		CanonicalURL:    item.CanonicalURL,
-		Title:           item.Title,
-		AuthorName:      item.AuthorName,
-		AuthorHandle:    item.AuthorHandle,
-		PreviewExcerpt:  item.PreviewExcerpt,
-		ReaderMarkdown:  item.ReaderMarkdown,
-		CoverImageKey:   item.CoverImageKey,
-		CoverBlurhash:   item.CoverBlurhash,
-		DurationSeconds: item.DurationSeconds,
-		ReadTimeSeconds: item.ReadTimeSeconds,
-		Tags:            item.Tags,
-		Status:          item.Status,
-		IngestStatus:    string(item.IngestStatus),
-		CreatedAt:       item.CreatedAt.Unix(),
-		UpdatedAt:       item.UpdatedAt.Unix(),
-	}
-}
-
-// FormatTranscriptDocs converts timestamped transcript segments into searchable Meilisearch docs.
-// Very short adjacent segments (< 40 chars) are merged gently while keeping the original start_sec
-// so search matches remain readable and timestamp jumps stay accurate.
-func FormatTranscriptDocs(item *model.MediaItem, publicMediaURL ...string) []TranscriptDoc {
-	if len(item.Transcript) == 0 {
-		return nil
-	}
+// FormatMediaItemDoc converts a domain MediaItem to its v2 Meilisearch representation.
+func FormatMediaItemDoc(item *model.MediaItem, publicMediaURL ...string) MediaItemDoc {
 	var coverURL string
 	if item.CoverImageKey != "" && len(publicMediaURL) > 0 && strings.TrimSpace(publicMediaURL[0]) != "" {
 		coverURL = strings.TrimRight(strings.TrimSpace(publicMediaURL[0]), "/") + "/" + strings.TrimLeft(item.CoverImageKey, "/")
 	}
-	docs := make([]TranscriptDoc, 0, len(item.Transcript))
-	var (
-		hasPending bool
-		curStart   float64
-		curEnd     float64
-		buf        strings.Builder
-	)
-	flush := func() {
-		if !hasPending {
-			return
+
+	checklistParts := make([]string, 0, len(item.IdeaChecklist))
+	for _, step := range item.IdeaChecklist {
+		if t := strings.TrimSpace(step.Text); t != "" {
+			checklistParts = append(checklistParts, t)
 		}
-		txt := strings.TrimSpace(buf.String())
-		if txt != "" {
-			idx := len(docs)
-			docs = append(docs, TranscriptDoc{
-				ID:         fmt.Sprintf("%s_%d", item.ID, idx),
-				ItemID:     item.ID,
-				UserID:     item.UserID,
-				Title:      item.Title,
-				SourceType: string(item.SourceType),
-				CoverURL:   coverURL,
-				StartSec:   curStart,
-				EndSec:     curEnd,
-				Text:       txt,
-			})
-		}
-		buf.Reset()
-		hasPending = false
 	}
 
-	for _, seg := range item.Transcript {
-		txt := strings.TrimSpace(seg.Text)
-		if txt == "" {
-			continue
-		}
-		if !hasPending {
-			curStart = seg.StartSec
-			curEnd = seg.EndSec
-			buf.WriteString(txt)
-			hasPending = true
-		} else if buf.Len() < 120 && seg.EndSec-curStart <= 25 {
-			buf.WriteByte(' ')
-			buf.WriteString(txt)
-			if seg.EndSec > curEnd {
-				curEnd = seg.EndSec
-			}
-		} else {
-			flush()
-			curStart = seg.StartSec
-			curEnd = seg.EndSec
-			buf.WriteString(txt)
-			hasPending = true
-		}
-		if buf.Len() >= 220 {
-			flush()
-		}
+	return MediaItemDoc{
+		ID:                item.ID,
+		UserID:            item.UserID,
+		SourceType:        string(item.SourceType),
+		CanonicalURL:      item.CanonicalURL,
+		Domain:            item.Domain,
+		Title:             item.Title,
+		AuthorName:        item.AuthorName,
+		AuthorHandle:      item.AuthorHandle,
+		SavedExcerpt:      item.SavedExcerpt,
+		IdeaNotes:         item.IdeaNotes,
+		IdeaChecklistText: strings.Join(checklistParts, "\n"),
+		IsIdea:            item.IsIdea,
+		IdeaStatus:        string(item.IdeaStatus),
+		IdeaPriority:      string(item.IdeaPriority),
+		Tags:              item.Tags,
+		CoverURL:          coverURL,
+		CoverBlurhash:     item.CoverBlurhash,
+		DurationSeconds:   item.DurationSeconds,
+		ReadTimeSeconds:   item.ReadTimeSeconds,
+		IngestStatus:      string(item.IngestStatus),
+		CreatedAt:         item.CreatedAt.Unix(),
+		UpdatedAt:         item.UpdatedAt.Unix(),
 	}
-	flush()
-	return docs
-}
-
-// FormatHighlightDocs converts domain highlights into searchable Meilisearch docs.
-func FormatHighlightDocs(item *model.MediaItem, highlights []model.Highlight) []HighlightDoc {
-	if len(highlights) == 0 {
-		return nil
-	}
-	docs := make([]HighlightDoc, 0, len(highlights))
-	for _, h := range highlights {
-		docs = append(docs, HighlightDoc{
-			ID:               h.ID,
-			ItemID:           h.ItemID,
-			UserID:           h.UserID,
-			ItemTitle:        item.Title,
-			SourceType:       string(item.SourceType),
-			Kind:             h.Kind,
-			QuoteText:        h.QuoteText,
-			Note:             h.Note,
-			Color:            h.Color,
-			StartOffsetOrSec: h.StartOffsetOrSec,
-			EndOffsetOrSec:   h.EndOffsetOrSec,
-			CreatedAt:        h.CreatedAt.Unix(),
-		})
-	}
-	return docs
 }
 
 func (c *Client) addDocuments(ctx context.Context, index string, docs any) error {

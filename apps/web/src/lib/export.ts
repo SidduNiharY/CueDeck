@@ -1,91 +1,106 @@
-import type { Highlight, MediaItem } from "./types";
-import { formatDuration, getSourceLabel } from "./utils";
+import type { MediaItem } from "./types";
+import { getSourceLabel, IDEA_PRIORITY_META, IDEA_STATUS_META } from "./utils";
 
-export type ExportFormat = "markdown" | "obsidian" | "notion";
+export type IdeaExportFormat = "obsidian" | "markdown" | "notion" | "json";
 
-export function formatHighlightsExport(
-  highlights: Highlight[],
-  itemsById: Map<string, MediaItem>,
-  format: ExportFormat
+export function formatIdeasExport(
+  ideas: MediaItem[],
+  format: IdeaExportFormat
 ): string {
-  const grouped = new Map<string, Highlight[]>();
-  for (const hl of highlights) {
-    const bucket = grouped.get(hl.itemId) ?? [];
-    bucket.push(hl);
-    grouped.set(hl.itemId, bucket);
-  }
-
   const today = new Date().toISOString().slice(0, 10);
+
+  if (format === "json") {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      totalIdeas: ideas.length,
+      ideas: ideas.map((item) => ({
+        id: item.id,
+        title: item.title,
+        sourceType: item.sourceType,
+        url: item.canonicalUrl,
+        domain: item.domain,
+        authorName: item.authorName,
+        status: item.ideaStatus,
+        priority: item.ideaPriority,
+        notes: item.ideaNotes,
+        checklist: item.ideaChecklist,
+        repoUrl: item.repoUrl ?? null,
+        tags: item.tags,
+      })),
+    };
+    return JSON.stringify(payload, null, 2) + "\n";
+  }
 
   if (format === "obsidian") {
     const lines: string[] = [
       "---",
-      `title: "CueDeck Highlights Export"`,
+      `title: "CueDeck Ideas to Build"`,
       `exported: ${today}`,
-      `total_highlights: ${highlights.length}`,
-      `tags: [cuedeck, highlights, knowledge-vault]`,
+      `total_ideas: ${ideas.length}`,
+      `tags: [cuedeck, ideas, build-list]`,
       "---",
       "",
-      "# CueDeck Highlights",
+      "# Ideas to Build",
       "",
     ];
 
-    for (const [itemId, group] of grouped.entries()) {
-      const item = itemsById.get(itemId);
-      if (!item) continue;
+    for (const item of ideas) {
       lines.push(`## ${item.title}`);
       lines.push(
-        `- **Source:** ${getSourceLabel(item.sourceType)} · ${item.authorName}`
+        `- **Status:** \`${IDEA_STATUS_META[item.ideaStatus].label}\` · **Priority:** \`${IDEA_PRIORITY_META[item.ideaPriority].label}\``
       );
-      lines.push(`- **Link:** [Open Original](${item.canonicalUrl})`);
+      lines.push(
+        `- **Source:** ${getSourceLabel(item.sourceType)} · [Open Original](${item.canonicalUrl})`
+      );
+      if (item.repoUrl) {
+        lines.push(`- **My Build / Repo:** [View Repo](${item.repoUrl})`);
+      }
       if (item.tags.length > 0) {
         lines.push(`- **Tags:** ${item.tags.map((t) => `#${t}`).join(" ")}`);
       }
-      lines.push("");
-
-      for (const hl of group) {
-        const isVideo = hl.kind === "video_timestamp";
-        const tsBadge = isVideo
-          ? ` \`${formatDuration(hl.startOffsetOrSec)} – ${formatDuration(hl.endOffsetOrSec)}\``
-          : "";
-        lines.push(`> [!quote] ${hl.color.toUpperCase()}${tsBadge}`);
-        lines.push(`> ${hl.quoteText}`);
-        if (hl.note) {
-          lines.push(`>`);
-          lines.push(`> **Note:** ${hl.note}`);
-        }
+      if (item.ideaNotes.trim()) {
         lines.push("");
+        lines.push("> [!note] Implementation Notes");
+        for (const nl of item.ideaNotes.trim().split("\n")) {
+          lines.push(`> ${nl}`);
+        }
       }
+      if (item.ideaChecklist.length > 0) {
+        lines.push("");
+        for (const step of item.ideaChecklist) {
+          lines.push(`- [${step.done ? "x" : " "}] ${step.text}`);
+        }
+      }
+      lines.push("");
     }
-
     return lines.join("\n").trim() + "\n";
   }
 
   if (format === "notion") {
     const lines: string[] = [
-      `# CueDeck Highlights (${today})`,
-      `${highlights.length} captured highlights across ${grouped.size} sources.`,
+      `# CueDeck Ideas to Build (${today})`,
+      `${ideas.length} actionable ideas saved from Videos, Blogs, LinkedIn, X, and the web.`,
       "",
       "---",
       "",
     ];
-
-    for (const [itemId, group] of grouped.entries()) {
-      const item = itemsById.get(itemId);
-      if (!item) continue;
-      lines.push(`### ${item.title}`);
+    for (const item of ideas) {
       lines.push(
-        `**${getSourceLabel(item.sourceType)}** by ${item.authorName} — [Original Link](${item.canonicalUrl})`
+        `### ${item.title} — ${IDEA_STATUS_META[item.ideaStatus].label} (${IDEA_PRIORITY_META[item.ideaPriority].label})`
       );
-      lines.push("");
-      for (const hl of group) {
-        const prefix =
-          hl.kind === "video_timestamp"
-            ? `**[${formatDuration(hl.startOffsetOrSec)}–${formatDuration(hl.endOffsetOrSec)}]** `
-            : "";
-        lines.push(`- ${prefix}"${hl.quoteText}"`);
-        if (hl.note) {
-          lines.push(`  - *Note:* ${hl.note}`);
+      lines.push(
+        `Source: **${getSourceLabel(item.sourceType)}** · [Original Link](${item.canonicalUrl})${
+          item.repoUrl ? ` · [My Repo](${item.repoUrl})` : ""
+        }`
+      );
+      if (item.ideaNotes.trim()) {
+        lines.push("");
+        lines.push(item.ideaNotes.trim());
+      }
+      if (item.ideaChecklist.length > 0) {
+        lines.push("");
+        for (const step of item.ideaChecklist) {
+          lines.push(`- [${step.done ? "x" : " "}] ${step.text}`);
         }
       }
       lines.push("");
@@ -93,40 +108,41 @@ export function formatHighlightsExport(
     return lines.join("\n").trim() + "\n";
   }
 
-  // Standard clean Markdown
+  // Standard GitHub-Flavored Markdown
   const lines: string[] = [
-    `# CueDeck Highlights Vault`,
-    `_Exported ${today} · ${highlights.length} highlights_`,
+    `# CueDeck — Ideas to Build`,
+    `_Exported ${today} · ${ideas.length} ideas_`,
     "",
   ];
-
-  for (const [itemId, group] of grouped.entries()) {
-    const item = itemsById.get(itemId);
-    if (!item) continue;
+  for (const item of ideas) {
     lines.push(`## [${item.title}](${item.canonicalUrl})`);
     lines.push(
-      `_${getSourceLabel(item.sourceType)} · ${item.authorName}_`
+      `**${IDEA_STATUS_META[item.ideaStatus].label}** · Priority: **${IDEA_PRIORITY_META[item.ideaPriority].label}** · ${getSourceLabel(item.sourceType)} · ${item.domain}`
     );
-    lines.push("");
-
-    for (const hl of group) {
-      const label =
-        hl.kind === "video_timestamp"
-          ? `**[${formatDuration(hl.startOffsetOrSec)} – ${formatDuration(hl.endOffsetOrSec)}]** `
-          : "";
-      lines.push(`> ${label}${hl.quoteText}`);
-      if (hl.note) {
-        lines.push(`> — *Note:* ${hl.note}`);
-      }
-      lines.push("");
+    if (item.repoUrl) {
+      lines.push(`Repo: ${item.repoUrl}`);
     }
+    if (item.ideaNotes.trim()) {
+      lines.push("");
+      lines.push(item.ideaNotes.trim());
+    }
+    if (item.ideaChecklist.length > 0) {
+      lines.push("");
+      for (const step of item.ideaChecklist) {
+        lines.push(`- [${step.done ? "x" : " "}] ${step.text}`);
+      }
+    }
+    lines.push("");
   }
-
   return lines.join("\n").trim() + "\n";
 }
 
-export function downloadMarkdownFile(filename: string, content: string): void {
-  const blob = new Blob([content], { type: "text/markdown;charset=utf-8" });
+export function downloadExportFile(
+  filename: string,
+  content: string,
+  mime = "text/markdown;charset=utf-8"
+): void {
+  const blob = new Blob([content], { type: mime });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;

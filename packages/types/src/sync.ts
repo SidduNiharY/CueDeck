@@ -2,8 +2,6 @@ import { z } from 'zod';
 
 export const SyncEntityTypeSchema = z.enum([
   'media_item',
-  'highlight',
-  'playback_progress',
   'collection',
   'tag',
 ]);
@@ -49,10 +47,6 @@ export const LiveEventTypeSchema = z.enum([
   'item.deleted',
   'item.enriched',
   'item.ingest_failed',
-  'highlight.created',
-  'highlight.updated',
-  'highlight.deleted',
-  'playback.updated',
   'collection.updated',
   'tag.updated',
 ]);

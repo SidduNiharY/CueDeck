@@ -28,7 +28,7 @@ groups:
           service: cuedeck-worker
         annotations:
           summary: "CueDeck ingestion failure rate above 5% ({{ $value | humanizePercentage }})"
-          description: "More than 5% of media ingestion jobs failed over the last 5 minutes. Check extractor logs by platform in Loki."
+          description: "More than 5% of link preview/cover ingestion jobs failed across platforms (YouTube, Shorts, Blog, LinkedIn, X, Other) over the last 5 minutes. Check extractor logs in Loki."
 
       - alert: CueDeckRabbitMQQueueLagHigh
         expr: sum(rabbitmq_queue_messages_ready{queue=~"ingest\\.(metadata|cover|search)"}) > 100
@@ -52,7 +52,7 @@ groups:
           service: cuedeck-api
         annotations:
           summary: "CueDeck search p99 latency exceeded 150ms ({{ $value | humanizeDuration }})"
-          description: "Full-text and transcript search p99 latency is above the 150ms SLO. Check Meilisearch health and index sizes."
+          description: "Meilisearch media_items search p99 latency is above the 150ms SLO. Check Meilisearch health and index sizes."
 
       - alert: CueDeckSaveApiP99LatencyHigh
         expr: |
@@ -80,4 +80,4 @@ groups:
           service: cuedeck-worker
         annotations:
           summary: "CueDeck WebP cover optimization p99 latency above 5s ({{ $value | humanizeDuration }})"
-          description: "Cover download, WebP resize/encode, blurhash, and MinIO upload latency is degraded."
+          description: "Permanent cover download, WebP resize/encode, blurhash, excerpt backup, and MinIO upload latency is degraded."

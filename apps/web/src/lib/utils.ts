@@ -1,7 +1,9 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 import type {
-  HighlightColor,
+  ContentSection,
+  IdeaPriority,
+  IdeaStatus,
   MediaItem,
   SourceType,
   TimeBudgetFilter,
@@ -11,7 +13,7 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-export function formatDuration(totalSeconds?: number): string {
+export function formatDuration(totalSeconds?: number | null): string {
   if (!totalSeconds || totalSeconds <= 0) return "0:00";
   const rounded = Math.floor(totalSeconds);
   const hours = Math.floor(rounded / 3600);
@@ -23,7 +25,7 @@ export function formatDuration(totalSeconds?: number): string {
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
 
-export function formatReadTime(seconds?: number): string {
+export function formatReadTime(seconds?: number | null): string {
   if (!seconds) return "1 min read";
   const mins = Math.max(1, Math.round(seconds / 60));
   return `${mins} min read`;
@@ -42,10 +44,30 @@ export function matchesTimeBudget(
 ): boolean {
   if (budget === "all") return true;
   const sec = getEffectiveDurationSeconds(item);
-  // Matches docs/CONTRACT.md §2 canonical thresholds
+  // Matches docs/CONTRACT.md canonical thresholds
   if (budget === "quick") return sec <= 180;
   if (budget === "break") return sec > 180 && sec <= 900;
   return sec >= 901;
+}
+
+export function matchesSection(
+  item: MediaItem,
+  section: ContentSection
+): boolean {
+  switch (section) {
+    case "videos":
+      return item.sourceType === "youtube" || item.sourceType === "youtube_short";
+    case "blogs":
+      return item.sourceType === "blog";
+    case "linkedin":
+      return item.sourceType === "linkedin";
+    case "x":
+      return item.sourceType === "x";
+    case "other":
+      return item.sourceType === "other";
+    case "ideas":
+      return item.isIdea;
+  }
 }
 
 export function detectSourceType(rawUrl: string): SourceType {
@@ -62,7 +84,21 @@ export function detectSourceType(rawUrl: string): SourceType {
   if (lower.includes("x.com") || lower.includes("twitter.com")) {
     return "x";
   }
-  return "blog";
+  // Heuristic for well-known developer blogs/articles vs general tool/docs links
+  if (
+    lower.includes("blog") ||
+    lower.includes("medium.com") ||
+    lower.includes("substack.com") ||
+    lower.includes("dev.to") ||
+    lower.includes("hashnode") ||
+    lower.includes("/post") ||
+    lower.includes("/article") ||
+    lower.includes("engineering.") ||
+    lower.includes("newsletter")
+  ) {
+    return "blog";
+  }
+  return "other";
 }
 
 export function extractDomain(rawUrl: string): string {
@@ -72,22 +108,7 @@ export function extractDomain(rawUrl: string): string {
     );
     return parsed.hostname.replace(/^www\./, "");
   } catch {
-    return "web.article";
-  }
-}
-
-export function extractYouTubeId(rawUrl: string): string | undefined {
-  try {
-    const parsed = new URL(rawUrl);
-    if (parsed.hostname.includes("youtu.be")) {
-      return parsed.pathname.slice(1).split("/")[0] || undefined;
-    }
-    const v = parsed.searchParams.get("v");
-    if (v) return v;
-    const match = parsed.pathname.match(/\/(shorts|embed)\/([a-zA-Z0-9_-]+)/);
-    return match?.[2];
-  } catch {
-    return undefined;
+    return "link";
   }
 }
 
@@ -97,12 +118,30 @@ export function getSourceLabel(sourceType: SourceType): string {
       return "YouTube";
     case "youtube_short":
       return "Short";
+    case "blog":
+      return "Blog";
     case "linkedin":
       return "LinkedIn";
     case "x":
-      return "X Thread";
+      return "X";
+    case "other":
+      return "Link";
+  }
+}
+
+export function getOpenInLabel(sourceType: SourceType): string {
+  switch (sourceType) {
+    case "youtube":
+    case "youtube_short":
+      return "Open in YouTube";
+    case "linkedin":
+      return "Open in LinkedIn";
+    case "x":
+      return "Open in X";
     case "blog":
-      return "Blog";
+      return "Open Article";
+    case "other":
+      return "Open Link";
   }
 }
 
@@ -128,61 +167,6 @@ export function relativeDate(iso: string): string {
   return `${diffMo}mo ago`;
 }
 
-export function formatSnoozeLabel(iso?: string): string {
-  if (!iso) return "Snoozed";
-  const date = new Date(iso);
-  return date.toLocaleDateString("en-US", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-  });
-}
-
-export const HIGHLIGHT_COLORS: Record<
-  HighlightColor,
-  { label: string; dotVar: string; bgVar: string; hex: string }
-> = {
-  amber: {
-    label: "Amber",
-    dotVar: "var(--hl-amber-dot)",
-    bgVar: "var(--hl-amber-bg)",
-    hex: "#D97706",
-  },
-  emerald: {
-    label: "Emerald",
-    dotVar: "var(--hl-emerald-dot)",
-    bgVar: "var(--hl-emerald-bg)",
-    hex: "#059669",
-  },
-  sky: {
-    label: "Sky",
-    dotVar: "var(--hl-sky-dot)",
-    bgVar: "var(--hl-sky-bg)",
-    hex: "#0284C7",
-  },
-  rose: {
-    label: "Rose",
-    dotVar: "var(--hl-rose-dot)",
-    bgVar: "var(--hl-rose-bg)",
-    hex: "#E11D48",
-  },
-  violet: {
-    label: "Violet",
-    dotVar: "var(--hl-violet-dot)",
-    bgVar: "var(--hl-violet-bg)",
-    hex: "#7C3AED",
-  },
-};
-
-export const HIGHLIGHT_COLOR_LIST: HighlightColor[] = [
-  "amber",
-  "emerald",
-  "sky",
-  "rose",
-  "violet",
-];
-
-/** Deterministic editorial palette index for text-only fallback covers */
 export function deterministicSeed(input: string): number {
   let hash = 0;
   for (let i = 0; i < input.length; i++) {
@@ -190,4 +174,55 @@ export function deterministicSeed(input: string): number {
     hash |= 0;
   }
   return Math.abs(hash);
+}
+
+export const IDEA_STATUS_META: Record<
+  IdeaStatus,
+  { label: string; fg: string; bg: string }
+> = {
+  saved: {
+    label: "Saved",
+    fg: "var(--st-saved-fg)",
+    bg: "var(--st-saved-bg)",
+  },
+  planned: {
+    label: "Planned",
+    fg: "var(--st-planned-fg)",
+    bg: "var(--st-planned-bg)",
+  },
+  building: {
+    label: "Building",
+    fg: "var(--st-building-fg)",
+    bg: "var(--st-building-bg)",
+  },
+  implemented: {
+    label: "Implemented",
+    fg: "var(--st-implemented-fg)",
+    bg: "var(--st-implemented-bg)",
+  },
+};
+
+export const IDEA_STATUS_LIST: IdeaStatus[] = [
+  "saved",
+  "planned",
+  "building",
+  "implemented",
+];
+
+export const IDEA_PRIORITY_META: Record<
+  IdeaPriority,
+  { label: string; fg: string }
+> = {
+  high: { label: "High", fg: "var(--pr-high-fg)" },
+  medium: { label: "Medium", fg: "var(--pr-medium-fg)" },
+  low: { label: "Low", fg: "var(--pr-low-fg)" },
+};
+
+export const IDEA_PRIORITY_LIST: IdeaPriority[] = ["high", "medium", "low"];
+
+export function safeExternalUrl(raw?: string | null): string {
+  if (!raw) return "#";
+  const trimmed = raw.trim();
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `https://${trimmed}`;
 }

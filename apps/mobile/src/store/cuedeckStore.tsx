@@ -21,42 +21,37 @@ import {
   OfflineMutationQueue,
   type QueuedMutation,
 } from '@cuedeck/sync';
-import type {
-  CreateHighlightDto,
-  CreateItemDto,
-  HighlightColor,
-  HighlightKind,
-  ItemStatus,
-  LiveEvent,
-  MediaItem as ApiMediaItem,
-  SourceType,
+import {
+  detectSourceTypeFromUrl,
+  UNDO_DELETE_WINDOW_MS,
+  type CreateItemDto,
+  type IdeaChecklistItem,
+  type IdeaPriority,
+  type IdeaStatus,
+  type LiveEvent,
+  type MediaItem as ApiMediaItem,
+  type RestoreItemDto,
+  type SourceType,
+  type UpdateItemDto,
 } from '@cuedeck/types';
 import type { ThemeMode } from '@cuedeck/ui-tokens';
-import { DEMO_COLLECTIONS, DEMO_HIGHLIGHTS, DEMO_ITEMS } from '../data/demoData';
+import { DEMO_ITEMS, DEMO_PROJECTS } from '../data/demoData';
 import { getPalette, type QuietStudioPalette } from '../theme/palette';
 import type {
-  MobileCollection,
-  MobileHighlight,
+  DeletedItemToast,
   MobileMediaItem,
-  ReaderPreferences,
+  MobileProject,
   SyncConnectionStatus,
 } from '../types/mobile';
-import { extractDomain, extractYouTubeId } from '../utils/format';
+import { extractDomain } from '../utils/format';
 
 const STORAGE_KEYS = {
-  ACCESS_TOKEN: 'cuedeck:mobile:access_token',
-  REFRESH_TOKEN: 'cuedeck:mobile:refresh_token',
-  THEME: 'cuedeck:mobile:theme',
-  READER_PREFS: 'cuedeck:mobile:reader_prefs',
-  ITEMS_CACHE: 'cuedeck:mobile:items_cache_v1',
-  HIGHLIGHTS_CACHE: 'cuedeck:mobile:highlights_cache_v1',
+  ACCESS_TOKEN: 'cuedeck:mobile:v2:access_token',
+  REFRESH_TOKEN: 'cuedeck:mobile:v2:refresh_token',
+  THEME: 'cuedeck:mobile:v2:theme',
+  ITEMS_CACHE: 'cuedeck:mobile:v2:items',
+  PROJECTS_CACHE: 'cuedeck:mobile:v2:projects',
 } as const;
-
-const DEFAULT_READER_PREFS: ReaderPreferences = {
-  fontFamily: 'serif',
-  fontSize: 'md',
-  surface: 'paper',
-};
 
 export interface CaptureItemInput {
   url: string;
@@ -64,12 +59,12 @@ export interface CaptureItemInput {
   title?: string;
   authorName?: string;
   authorHandle?: string;
-  previewExcerpt?: string;
-  rawText?: string;
-  mediaUrls?: string[];
-  status?: ItemStatus;
+  savedExcerpt?: string;
+  isIdea?: boolean;
+  ideaPriority?: IdeaPriority;
+  ideaNotes?: string;
+  collectionIds?: string[];
   tags?: string[];
-  startSeconds?: number;
 }
 
 export interface CaptureItemResult {
@@ -78,41 +73,39 @@ export interface CaptureItemResult {
   elapsedMs: number;
 }
 
-export interface CreateHighlightInput {
-  itemId: string;
-  kind: HighlightKind;
-  quoteText: string;
-  note?: string;
-  color: HighlightColor;
-  startOffsetOrSec: number;
-  endOffsetOrSec: number;
+export interface MobileItemUpdatePatch {
+  title?: string;
+  savedExcerpt?: string | null;
+  isIdea?: boolean;
+  ideaStatus?: IdeaStatus;
+  ideaPriority?: IdeaPriority;
+  ideaNotes?: string;
+  ideaChecklist?: IdeaChecklistItem[];
+  repoUrl?: string | null;
+  collectionIds?: string[];
+  tags?: string[];
 }
 
 export interface CueDeckStoreContextValue {
   items: MobileMediaItem[];
-  highlights: MobileHighlight[];
-  collections: MobileCollection[];
+  projects: MobileProject[];
   themeMode: ThemeMode;
   palette: QuietStudioPalette;
   syncStatus: SyncConnectionStatus;
   pendingMutationCount: number;
-  readerPrefs: ReaderPreferences;
+  deletedToast: DeletedItemToast | null;
   isHydrated: boolean;
   isRefreshing: boolean;
   toggleTheme: () => void;
-  setReaderPrefs: (patch: Partial<ReaderPreferences>) => void;
   getItemById: (id: string) => MobileMediaItem | undefined;
-  getHighlightsForItem: (itemId: string) => MobileHighlight[];
   captureItem: (input: CaptureItemInput) => Promise<CaptureItemResult>;
-  updateItemStatus: (itemId: string, status: ItemStatus) => Promise<void>;
-  snoozeItem: (itemId: string, snoozedUntilIso: string) => Promise<void>;
-  deleteItem: (itemId: string) => Promise<void>;
-  updatePlaybackProgress: (
-    itemId: string,
-    patch: { positionSeconds?: number; scrollPercent?: number; completed?: boolean },
-  ) => Promise<void>;
-  createHighlight: (input: CreateHighlightInput) => Promise<MobileHighlight>;
-  deleteHighlight: (highlightId: string) => Promise<void>;
+  updateItem: (itemId: string, patch: MobileItemUpdatePatch) => Promise<void>;
+  toggleIdea: (itemId: string) => Promise<void>;
+  doneAndDeleteItem: (itemId: string) => Promise<void>;
+  undoLastDelete: () => Promise<void>;
+  dismissDeleteToast: () => void;
+  createProject: (name: string, color?: string) => Promise<MobileProject>;
+  resetDemoData: () => Promise<void>;
   refreshLibrary: () => Promise<void>;
   flushOfflineQueue: () => Promise<number>;
 }
@@ -138,36 +131,24 @@ function mapApiMediaItem(item: ApiMediaItem): MobileMediaItem {
     sourceType: item.sourceType,
     canonicalUrl: item.canonicalUrl,
     originalUrl: item.originalUrl,
-    domain: extractDomain(item.canonicalUrl),
+    domain: item.domain || extractDomain(item.canonicalUrl),
     title: item.title,
     authorName: item.authorName ?? extractDomain(item.canonicalUrl),
-    authorHandle: item.authorHandle ?? undefined,
-    previewExcerpt: item.previewExcerpt ?? '',
+    authorHandle: item.authorHandle ?? null,
     coverUrl: item.coverUrl ?? null,
     coverBlurhash: item.coverBlurhash ?? null,
-    youtubeVideoId:
-      item.sourceType === 'youtube' || item.sourceType === 'youtube_short'
-        ? extractYouTubeId(item.canonicalUrl)
-        : undefined,
     durationSeconds: item.durationSeconds,
     readTimeSeconds: item.readTimeSeconds,
-    readerMarkdown: item.readerMarkdown,
-    chapters: item.chapters ?? [],
-    transcript: item.transcript ?? [],
-    status: item.status,
-    snoozedUntil: item.snoozedUntil,
+    savedExcerpt: item.savedExcerpt ?? null,
+    isIdea: Boolean(item.isIdea),
+    ideaStatus: item.ideaStatus ?? 'saved',
+    ideaPriority: item.ideaPriority ?? 'medium',
+    ideaNotes: item.ideaNotes ?? '',
+    ideaChecklist: item.ideaChecklist ?? [],
+    repoUrl: item.repoUrl ?? null,
     ingestStatus: item.ingestStatus,
     collectionIds: (item.collections ?? []).map((c) => c.id),
     tags: (item.tags ?? []).map((t) => t.name),
-    playbackProgress: item.playbackProgress
-      ? {
-          itemId: item.playbackProgress.itemId,
-          positionSeconds: item.playbackProgress.positionSeconds,
-          scrollPercent: item.playbackProgress.scrollPercent,
-          completed: item.playbackProgress.completed,
-          updatedAt: item.playbackProgress.updatedAt,
-        }
-      : null,
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
   };
@@ -182,13 +163,11 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
   const [themeMode, setThemeMode] = useState<ThemeMode>(
     systemScheme === 'dark' ? 'dark' : 'light',
   );
-  const [readerPrefs, setReaderPrefsState] =
-    useState<ReaderPreferences>(DEFAULT_READER_PREFS);
   const [items, setItems] = useState<MobileMediaItem[]>(DEMO_ITEMS);
-  const [highlights, setHighlights] = useState<MobileHighlight[]>(DEMO_HIGHLIGHTS);
-  const [collections] = useState<MobileCollection[]>(DEMO_COLLECTIONS);
+  const [projects, setProjects] = useState<MobileProject[]>(DEMO_PROJECTS);
   const [syncStatus, setSyncStatus] = useState<SyncConnectionStatus>('demo');
   const [pendingMutationCount, setPendingMutationCount] = useState(0);
+  const [deletedToast, setDeletedToast] = useState<DeletedItemToast | null>(null);
   const [isHydrated, setIsHydrated] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
@@ -196,14 +175,23 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
   const refreshTokenRef = useRef<string | null>(null);
   const apiClientRef = useRef<CueDeckApiClient | null>(null);
   const realtimeRef = useRef<CueDeckRealtimeClient | null>(null);
+  const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const mutationQueueRef = useRef<OfflineMutationQueue | null>(null);
   if (!mutationQueueRef.current) {
     mutationQueueRef.current = new OfflineMutationQueue({
-      storage: createAsyncStorageAdapter(AsyncStorage, 'cuedeck:mobile:'),
-      storageKey: 'offline_mutations_v1',
+      storage: createAsyncStorageAdapter(AsyncStorage, 'cuedeck:mobile:v2:'),
+      storageKey: 'offline_mutations_v2',
     });
   }
+
+  const persistItemsCache = useCallback((next: MobileMediaItem[]) => {
+    void AsyncStorage.setItem(STORAGE_KEYS.ITEMS_CACHE, JSON.stringify(next));
+  }, []);
+
+  const persistProjectsCache = useCallback((next: MobileProject[]) => {
+    void AsyncStorage.setItem(STORAGE_KEYS.PROJECTS_CACHE, JSON.stringify(next));
+  }, []);
 
   const executeQueuedMutation = useCallback(async (mutation: QueuedMutation) => {
     const client = apiClientRef.current;
@@ -217,19 +205,11 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
       }
       case 'item.update': {
         if (mutation.entityId) {
-          await client.items.update(
-            mutation.entityId,
-            mutation.payload as { status?: ItemStatus },
-          );
-        }
-        break;
-      }
-      case 'item.snooze': {
-        if (mutation.entityId) {
-          await client.items.snooze(
-            mutation.entityId,
-            mutation.payload as { snoozedUntil: string },
-          );
+          const { itemId: _ignored, ...dto } = mutation.payload as Record<
+            string,
+            unknown
+          >;
+          await client.items.update(mutation.entityId, dto as UpdateItemDto);
         }
         break;
       }
@@ -239,29 +219,17 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
         }
         break;
       }
-      case 'playback.upsert': {
-        if (mutation.entityId) {
-          const payload = mutation.payload as {
-            positionSeconds?: number;
-            scrollPercent?: number;
-            completed?: boolean;
-          };
-          await client.playback.upsert(mutation.entityId, {
-            positionSeconds: payload.positionSeconds,
-            scrollPercent: payload.scrollPercent,
-            completed: payload.completed,
-          });
-        }
+      case 'item.restore': {
+        await client.items.restore(mutation.payload as RestoreItemDto);
         break;
       }
-      case 'highlight.create': {
-        await client.highlights.create(mutation.payload as CreateHighlightDto);
-        break;
-      }
-      case 'highlight.delete': {
-        if (mutation.entityId) {
-          await client.highlights.delete(mutation.entityId);
-        }
+      case 'collection.create': {
+        const p = mutation.payload as { name: string; color?: string; icon?: string };
+        await client.collections.create({
+          name: p.name,
+          color: p.color,
+          icon: p.icon,
+        });
         break;
       }
       default:
@@ -275,51 +243,23 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
       return 0;
     }
     setSyncStatus('syncing');
-    const result = await queue.flush(executeQueuedMutation, { ignoreBackoff: true });
+    const result = await queue.flush(executeQueuedMutation, {
+      ignoreBackoff: true,
+    });
     setPendingMutationCount(result.remaining);
     setSyncStatus(result.remaining > 0 ? 'offline' : 'live');
     return result.succeeded;
   }, [executeQueuedMutation]);
 
   const handleLiveEvent = useCallback((event: LiveEvent) => {
-    if (event.type === 'playback.updated' && event.itemId) {
-      const payload = event.payload as {
-        positionSeconds?: number;
-        scrollPercent?: number;
-        completed?: boolean;
-      };
-      setItems((prev) =>
-        prev.map((item) =>
-          item.id === event.itemId
-            ? {
-                ...item,
-                playbackProgress: {
-                  itemId: item.id,
-                  positionSeconds:
-                    payload.positionSeconds ??
-                    item.playbackProgress?.positionSeconds ??
-                    0,
-                  scrollPercent:
-                    payload.scrollPercent ??
-                    item.playbackProgress?.scrollPercent ??
-                    0,
-                  completed:
-                    payload.completed ?? item.playbackProgress?.completed ?? false,
-                  updatedAt: event.timestamp,
-                },
-              }
-            : item,
-        ),
-      );
-      return;
-    }
-
     if (event.type === 'item.enriched' && event.itemId) {
       const payload = event.payload as {
         title?: string;
+        domain?: string;
         coverUrl?: string;
         durationSeconds?: number | null;
         readTimeSeconds?: number | null;
+        savedExcerpt?: string | null;
       };
       setItems((prev) =>
         prev.map((item) =>
@@ -328,9 +268,11 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
                 ...item,
                 ingestStatus: 'ready',
                 title: payload.title ?? item.title,
+                domain: payload.domain ?? item.domain,
                 coverUrl: payload.coverUrl ?? item.coverUrl,
                 durationSeconds: payload.durationSeconds ?? item.durationSeconds,
                 readTimeSeconds: payload.readTimeSeconds ?? item.readTimeSeconds,
+                savedExcerpt: payload.savedExcerpt ?? item.savedExcerpt,
                 updatedAt: event.timestamp,
               }
             : item,
@@ -353,33 +295,24 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
     setSyncStatus('syncing');
     try {
       await flushOfflineQueue();
-      const [itemsRes, hlRes] = await Promise.all([
-        client.items.list({ limit: 50 }),
-        client.highlights.list({ limit: 100 }),
+      const [itemsRes, colsRes] = await Promise.all([
+        client.items.list({ limit: 80 }),
+        client.collections.list(),
       ]);
       if (itemsRes.items.length > 0) {
         const mapped = itemsRes.items.map(mapApiMediaItem);
         setItems(mapped);
-        void AsyncStorage.setItem(STORAGE_KEYS.ITEMS_CACHE, JSON.stringify(mapped));
+        persistItemsCache(mapped);
       }
-      if (hlRes.highlights.length > 0) {
-        const mappedHl: MobileHighlight[] = hlRes.highlights.map((h) => ({
-          id: h.id,
-          itemId: h.itemId,
-          kind: h.kind,
-          quoteText: h.quoteText,
-          note: h.note,
-          color: h.color,
-          startOffsetOrSec: h.startOffsetOrSec,
-          endOffsetOrSec: h.endOffsetOrSec,
-          createdAt: h.createdAt,
-          updatedAt: h.updatedAt,
+      if (colsRes.length > 0) {
+        const mappedCols: MobileProject[] = colsRes.map((c) => ({
+          id: c.id,
+          name: c.name,
+          icon: c.icon ?? 'folder-outline',
+          color: c.color ?? '#C2410C',
         }));
-        setHighlights(mappedHl);
-        void AsyncStorage.setItem(
-          STORAGE_KEYS.HIGHLIGHTS_CACHE,
-          JSON.stringify(mappedHl),
-        );
+        setProjects(mappedCols);
+        persistProjectsCache(mappedCols);
       }
       setSyncStatus('live');
     } catch {
@@ -387,7 +320,12 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setIsRefreshing(false);
     }
-  }, [flushOfflineQueue, pendingMutationCount]);
+  }, [
+    flushOfflineQueue,
+    pendingMutationCount,
+    persistItemsCache,
+    persistProjectsCache,
+  ]);
 
   useEffect(() => {
     let active = true;
@@ -402,19 +340,17 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
       try {
         const [
           savedTheme,
-          savedReader,
           savedAccess,
           savedRefresh,
           cachedItems,
-          cachedHighlights,
+          cachedProjects,
           queueSnap,
         ] = await Promise.all([
           AsyncStorage.getItem(STORAGE_KEYS.THEME),
-          AsyncStorage.getItem(STORAGE_KEYS.READER_PREFS),
           AsyncStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN),
           AsyncStorage.getItem(STORAGE_KEYS.REFRESH_TOKEN),
           AsyncStorage.getItem(STORAGE_KEYS.ITEMS_CACHE),
-          AsyncStorage.getItem(STORAGE_KEYS.HIGHLIGHTS_CACHE),
+          AsyncStorage.getItem(STORAGE_KEYS.PROJECTS_CACHE),
           queue.hydrate(),
         ]);
 
@@ -423,34 +359,24 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
         if (savedTheme === 'light' || savedTheme === 'dark') {
           setThemeMode(savedTheme);
         }
-        if (savedReader) {
-          try {
-            setReaderPrefsState({
-              ...DEFAULT_READER_PREFS,
-              ...(JSON.parse(savedReader) as Partial<ReaderPreferences>),
-            });
-          } catch {
-            // Keep default prefs
-          }
-        }
         if (cachedItems) {
           try {
             const parsed = JSON.parse(cachedItems) as MobileMediaItem[];
-            if (Array.isArray(parsed) && parsed.length > 0) {
+            if (Array.isArray(parsed)) {
               setItems(parsed);
             }
           } catch {
             // Keep curated demo items
           }
         }
-        if (cachedHighlights) {
+        if (cachedProjects) {
           try {
-            const parsed = JSON.parse(cachedHighlights) as MobileHighlight[];
+            const parsed = JSON.parse(cachedProjects) as MobileProject[];
             if (Array.isArray(parsed) && parsed.length > 0) {
-              setHighlights(parsed);
+              setProjects(parsed);
             }
           } catch {
-            // Keep curated demo highlights
+            // Keep curated demo projects
           }
         }
 
@@ -469,7 +395,10 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
               refreshTokenRef.current = tokens.refreshToken;
               await Promise.all([
                 AsyncStorage.setItem(STORAGE_KEYS.ACCESS_TOKEN, tokens.accessToken),
-                AsyncStorage.setItem(STORAGE_KEYS.REFRESH_TOKEN, tokens.refreshToken),
+                AsyncStorage.setItem(
+                  STORAGE_KEYS.REFRESH_TOKEN,
+                  tokens.refreshToken,
+                ),
               ]);
             },
           });
@@ -514,16 +443,11 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
       active = false;
       unsubscribeQueue();
       realtimeRef.current?.disconnect();
+      if (undoTimerRef.current) {
+        clearTimeout(undoTimerRef.current);
+      }
     };
   }, [flushOfflineQueue, handleLiveEvent, refreshLibrary]);
-
-  const persistItemsCache = useCallback((next: MobileMediaItem[]) => {
-    void AsyncStorage.setItem(STORAGE_KEYS.ITEMS_CACHE, JSON.stringify(next));
-  }, []);
-
-  const persistHighlightsCache = useCallback((next: MobileHighlight[]) => {
-    void AsyncStorage.setItem(STORAGE_KEYS.HIGHLIGHTS_CACHE, JSON.stringify(next));
-  }, []);
 
   const toggleTheme = useCallback(() => {
     setThemeMode((prev) => {
@@ -533,31 +457,19 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  const setReaderPrefs = useCallback((patch: Partial<ReaderPreferences>) => {
-    setReaderPrefsState((prev) => {
-      const next = { ...prev, ...patch };
-      void AsyncStorage.setItem(STORAGE_KEYS.READER_PREFS, JSON.stringify(next));
-      return next;
-    });
-  }, []);
-
   const getItemById = useCallback(
     (id: string) => items.find((item) => item.id === id),
     [items],
-  );
-
-  const getHighlightsForItem = useCallback(
-    (itemId: string) => highlights.filter((h) => h.itemId === itemId),
-    [highlights],
   );
 
   const captureItem = useCallback(
     async (input: CaptureItemInput): Promise<CaptureItemResult> => {
       const startedAt = Date.now();
       const nowIso = new Date().toISOString();
-      const sourceType = input.sourceType ?? 'blog';
+      const sourceType = input.sourceType ?? detectSourceTypeFromUrl(input.url);
       const domain = extractDomain(input.url);
       const isVideo = sourceType === 'youtube' || sourceType === 'youtube_short';
+      const isBlog = sourceType === 'blog';
 
       const optimisticItem: MobileMediaItem = {
         id: makeLocalId('item'),
@@ -567,36 +479,23 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
         domain,
         title: input.title?.trim() || `Saved from ${domain}`,
         authorName: input.authorName?.trim() || domain,
-        authorHandle: input.authorHandle,
-        previewExcerpt:
-          input.previewExcerpt?.trim() ||
-          input.rawText?.trim() ||
-          'Captured via CueDeck Mobile Share Sheet — enriching cover, metadata, and searchable text.',
-        youtubeVideoId: isVideo ? extractYouTubeId(input.url) : undefined,
+        authorHandle: input.authorHandle ?? null,
         durationSeconds: isVideo ? (sourceType === 'youtube_short' ? 60 : 600) : null,
-        readTimeSeconds: !isVideo ? 240 : null,
-        readerMarkdown: input.rawText?.trim() || null,
-        status: input.status ?? 'inbox',
+        readTimeSeconds: isBlog ? 300 : null,
+        savedExcerpt: input.savedExcerpt?.trim() || null,
+        isIdea: Boolean(input.isIdea),
+        ideaStatus: 'saved',
+        ideaPriority: input.ideaPriority ?? 'medium',
+        ideaNotes: input.ideaNotes?.trim() ?? '',
+        ideaChecklist: [],
+        repoUrl: null,
         ingestStatus: apiClientRef.current && tokenRef.current ? 'pending' : 'ready',
-        collectionIds: [],
+        collectionIds: input.collectionIds ?? [],
         tags: input.tags ?? [],
-        playbackProgress:
-          input.startSeconds && input.startSeconds > 0
-            ? {
-                itemId: 'pending',
-                positionSeconds: input.startSeconds,
-                scrollPercent: 0,
-                completed: false,
-                updatedAt: nowIso,
-              }
-            : null,
         savedFrom: Platform.OS === 'android' ? 'android' : 'ios',
         createdAt: nowIso,
         updatedAt: nowIso,
       };
-      if (optimisticItem.playbackProgress) {
-        optimisticItem.playbackProgress.itemId = optimisticItem.id;
-      }
 
       setItems((prev) => {
         const next = [optimisticItem, ...prev];
@@ -609,12 +508,14 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
         sourceType,
         title: optimisticItem.title,
         authorName: optimisticItem.authorName,
-        authorHandle: optimisticItem.authorHandle,
-        previewExcerpt: optimisticItem.previewExcerpt,
-        rawText: input.rawText,
-        mediaUrls: input.mediaUrls,
-        status: optimisticItem.status,
-        tagNames: input.tags,
+        authorHandle: optimisticItem.authorHandle ?? undefined,
+        savedExcerpt: optimisticItem.savedExcerpt ?? undefined,
+        isIdea: optimisticItem.isIdea,
+        ideaStatus: optimisticItem.ideaStatus,
+        ideaPriority: optimisticItem.ideaPriority,
+        ideaNotes: optimisticItem.ideaNotes,
+        collectionIds: optimisticItem.collectionIds,
+        tags: optimisticItem.tags,
       };
 
       const client = apiClientRef.current;
@@ -650,7 +551,6 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      // Offline-first fallback: enqueue in OfflineMutationQueue when unauthenticated/offline
       await mutationQueueRef.current!.enqueue({
         kind: 'item.create',
         entityId: optimisticItem.id,
@@ -666,16 +566,15 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
     [persistItemsCache],
   );
 
-  const updateItemStatus = useCallback(
-    async (itemId: string, status: ItemStatus) => {
+  const updateItem = useCallback(
+    async (itemId: string, patch: MobileItemUpdatePatch) => {
       const nowIso = new Date().toISOString();
       setItems((prev) => {
         const next = prev.map((item) =>
           item.id === itemId
             ? {
                 ...item,
-                status,
-                snoozedUntil: status === 'snoozed' ? item.snoozedUntil : null,
+                ...patch,
                 updatedAt: nowIso,
               }
             : item,
@@ -684,69 +583,73 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
         return next;
       });
 
+      const dto: UpdateItemDto = {
+        title: patch.title,
+        savedExcerpt: patch.savedExcerpt,
+        isIdea: patch.isIdea,
+        ideaStatus: patch.ideaStatus,
+        ideaPriority: patch.ideaPriority,
+        ideaNotes: patch.ideaNotes,
+        ideaChecklist: patch.ideaChecklist,
+        repoUrl: patch.repoUrl,
+        collectionIds: patch.collectionIds,
+        tags: patch.tags,
+      };
+
       const client = apiClientRef.current;
       if (client && tokenRef.current) {
         try {
-          await client.items.update(itemId, { status });
+          await client.items.update(itemId, dto);
           return;
         } catch {
           setSyncStatus('offline');
         }
       }
-      await mutationQueueRef.current!.enqueue({
-        kind: 'item.update',
-        entityId: itemId,
-        coalesceKey: `item.update:${itemId}`,
-        payload: { status },
-      });
+      await mutationQueueRef.current!.enqueueItemUpdate(
+        itemId,
+        dto as Record<string, unknown>,
+      );
     },
     [persistItemsCache],
   );
 
-  const snoozeItem = useCallback(
-    async (itemId: string, snoozedUntilIso: string) => {
-      const nowIso = new Date().toISOString();
-      setItems((prev) => {
-        const next = prev.map((item) =>
-          item.id === itemId
-            ? {
-                ...item,
-                status: 'snoozed' as const,
-                snoozedUntil: snoozedUntilIso,
-                updatedAt: nowIso,
-              }
-            : item,
-        );
-        persistItemsCache(next);
-        return next;
-      });
-
-      const client = apiClientRef.current;
-      if (client && tokenRef.current) {
-        try {
-          await client.items.snooze(itemId, { snoozedUntil: snoozedUntilIso });
-          return;
-        } catch {
-          setSyncStatus('offline');
-        }
-      }
-      await mutationQueueRef.current!.enqueue({
-        kind: 'item.snooze',
-        entityId: itemId,
-        coalesceKey: `item.snooze:${itemId}`,
-        payload: { snoozedUntil: snoozedUntilIso },
-      });
-    },
-    [persistItemsCache],
-  );
-
-  const deleteItem = useCallback(
+  const toggleIdea = useCallback(
     async (itemId: string) => {
+      const target = items.find((i) => i.id === itemId);
+      if (!target) return;
+      await updateItem(itemId, { isIdea: !target.isIdea });
+    },
+    [items, updateItem],
+  );
+
+  const dismissDeleteToast = useCallback(() => {
+    if (undoTimerRef.current) {
+      clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+    setDeletedToast(null);
+  }, []);
+
+  const doneAndDeleteItem = useCallback(
+    async (itemId: string) => {
+      const target = items.find((i) => i.id === itemId);
+      if (!target) return;
+
       setItems((prev) => {
         const next = prev.filter((item) => item.id !== itemId);
         persistItemsCache(next);
         return next;
       });
+
+      if (undoTimerRef.current) {
+        clearTimeout(undoTimerRef.current);
+      }
+      setDeletedToast({ item: target, deletedAt: Date.now() });
+      undoTimerRef.current = setTimeout(() => {
+        setDeletedToast(null);
+        undoTimerRef.current = null;
+      }, UNDO_DELETE_WINDOW_MS);
+
       const client = apiClientRef.current;
       if (client && tokenRef.current) {
         try {
@@ -762,101 +665,68 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
         payload: { itemId },
       });
     },
-    [persistItemsCache],
+    [items, persistItemsCache],
   );
 
-  const updatePlaybackProgress = useCallback(
-    async (
-      itemId: string,
-      patch: { positionSeconds?: number; scrollPercent?: number; completed?: boolean },
-    ) => {
-      const nowIso = new Date().toISOString();
-      setItems((prev) => {
-        const next = prev.map((item) => {
-          if (item.id !== itemId) return item;
-          const current = item.playbackProgress;
-          return {
-            ...item,
-            playbackProgress: {
-              itemId,
-              positionSeconds:
-                patch.positionSeconds ?? current?.positionSeconds ?? 0,
-              scrollPercent: patch.scrollPercent ?? current?.scrollPercent ?? 0,
-              completed: patch.completed ?? current?.completed ?? false,
-              updatedAt: nowIso,
-            },
-            updatedAt: nowIso,
-          };
-        });
-        persistItemsCache(next);
-        return next;
-      });
+  const undoLastDelete = useCallback(async () => {
+    if (!deletedToast) return;
+    const restored = deletedToast.item;
+    dismissDeleteToast();
 
-      const client = apiClientRef.current;
-      if (client && tokenRef.current) {
-        try {
-          await client.playback.upsert(itemId, patch);
-          return;
-        } catch {
-          setSyncStatus('offline');
-        }
+    setItems((prev) => {
+      if (prev.some((i) => i.id === restored.id)) return prev;
+      const next = [restored, ...prev];
+      persistItemsCache(next);
+      return next;
+    });
+
+    const client = apiClientRef.current;
+    if (client && tokenRef.current) {
+      try {
+        await client.items.restore({ id: restored.id });
+        return;
+      } catch {
+        setSyncStatus('offline');
       }
-      await mutationQueueRef.current!.enqueuePlaybackProgress(itemId, patch);
-    },
-    [persistItemsCache],
-  );
+    }
+    await mutationQueueRef.current!.enqueue({
+      kind: 'item.restore',
+      entityId: restored.id,
+      payload: { id: restored.id },
+    });
+  }, [deletedToast, dismissDeleteToast, persistItemsCache]);
 
-  const createHighlight = useCallback(
-    async (input: CreateHighlightInput): Promise<MobileHighlight> => {
-      const nowIso = new Date().toISOString();
-      const created: MobileHighlight = {
-        id: makeLocalId('hl'),
-        itemId: input.itemId,
-        kind: input.kind,
-        quoteText: input.quoteText.trim(),
-        note: input.note?.trim() || null,
-        color: input.color,
-        startOffsetOrSec: input.startOffsetOrSec,
-        endOffsetOrSec: input.endOffsetOrSec,
-        createdAt: nowIso,
-        updatedAt: nowIso,
+  const createProject = useCallback(
+    async (name: string, color = '#C2410C'): Promise<MobileProject> => {
+      const created: MobileProject = {
+        id: makeLocalId('proj'),
+        name: name.trim(),
+        icon: 'folder-outline',
+        color,
       };
-
-      setHighlights((prev) => {
-        const next = [created, ...prev];
-        persistHighlightsCache(next);
+      setProjects((prev) => {
+        const next = [...prev, created];
+        persistProjectsCache(next);
         return next;
       });
-
-      const dto: CreateHighlightDto = {
-        itemId: input.itemId,
-        kind: input.kind,
-        quoteText: created.quoteText,
-        note: created.note,
-        color: input.color,
-        startOffsetOrSec: input.startOffsetOrSec,
-        endOffsetOrSec: input.endOffsetOrSec,
-      };
 
       const client = apiClientRef.current;
       if (client && tokenRef.current) {
         try {
-          const remote = await client.highlights.create(dto);
-          const mapped: MobileHighlight = {
+          const remote = await client.collections.create({
+            name: created.name,
+            color: created.color,
+            icon: created.icon,
+          });
+          const mapped: MobileProject = {
             id: remote.id,
-            itemId: remote.itemId,
-            kind: remote.kind,
-            quoteText: remote.quoteText,
-            note: remote.note,
-            color: remote.color,
-            startOffsetOrSec: remote.startOffsetOrSec,
-            endOffsetOrSec: remote.endOffsetOrSec,
-            createdAt: remote.createdAt,
-            updatedAt: remote.updatedAt,
+            name: remote.name,
+            icon: remote.icon ?? created.icon,
+            color: remote.color ?? created.color,
           };
-          setHighlights((prev) => {
-            const next = prev.map((h) => (h.id === created.id ? mapped : h));
-            persistHighlightsCache(next);
+          setProjects((prev) => {
+            const next = prev.map((p) => (p.id === created.id ? mapped : p));
+            persistProjectsCache(next);
             return next;
           });
           return mapped;
@@ -866,92 +736,75 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
       }
 
       await mutationQueueRef.current!.enqueue({
-        kind: 'highlight.create',
+        kind: 'collection.create',
         entityId: created.id,
-        payload: dto as unknown as Record<string, unknown>,
+        payload: { name: created.name, color: created.color, icon: created.icon },
       });
-
       return created;
     },
-    [persistHighlightsCache],
+    [persistProjectsCache],
   );
 
-  const deleteHighlight = useCallback(
-    async (highlightId: string) => {
-      setHighlights((prev) => {
-        const next = prev.filter((h) => h.id !== highlightId);
-        persistHighlightsCache(next);
-        return next;
-      });
-
-      const client = apiClientRef.current;
-      if (client && tokenRef.current) {
-        try {
-          await client.highlights.delete(highlightId);
-          return;
-        } catch {
-          setSyncStatus('offline');
-        }
-      }
-      await mutationQueueRef.current!.enqueue({
-        kind: 'highlight.delete',
-        entityId: highlightId,
-        payload: { highlightId },
-      });
-    },
-    [persistHighlightsCache],
-  );
+  const resetDemoData = useCallback(async () => {
+    setItems(DEMO_ITEMS);
+    setProjects(DEMO_PROJECTS);
+    dismissDeleteToast();
+    await Promise.all([
+      AsyncStorage.setItem(STORAGE_KEYS.ITEMS_CACHE, JSON.stringify(DEMO_ITEMS)),
+      AsyncStorage.setItem(
+        STORAGE_KEYS.PROJECTS_CACHE,
+        JSON.stringify(DEMO_PROJECTS),
+      ),
+      mutationQueueRef.current!.clear(),
+    ]);
+  }, [dismissDeleteToast]);
 
   const palette = useMemo(() => getPalette(themeMode), [themeMode]);
 
   const value = useMemo<CueDeckStoreContextValue>(
     () => ({
       items,
-      highlights,
-      collections,
+      projects,
       themeMode,
       palette,
       syncStatus,
       pendingMutationCount,
-      readerPrefs,
+      deletedToast,
       isHydrated,
       isRefreshing,
       toggleTheme,
-      setReaderPrefs,
       getItemById,
-      getHighlightsForItem,
       captureItem,
-      updateItemStatus,
-      snoozeItem,
-      deleteItem,
-      updatePlaybackProgress,
-      createHighlight,
-      deleteHighlight,
+      updateItem,
+      toggleIdea,
+      doneAndDeleteItem,
+      undoLastDelete,
+      dismissDeleteToast,
+      createProject,
+      resetDemoData,
       refreshLibrary,
       flushOfflineQueue,
     }),
     [
       items,
-      highlights,
-      collections,
+      projects,
       themeMode,
       palette,
       syncStatus,
       pendingMutationCount,
-      readerPrefs,
+      deletedToast,
       isHydrated,
       isRefreshing,
       toggleTheme,
-      setReaderPrefs,
       getItemById,
-      getHighlightsForItem,
       captureItem,
-      updateItemStatus,
-      snoozeItem,
-      deleteItem,
-      updatePlaybackProgress,
-      createHighlight,
-      deleteHighlight,
+      updateItem,
+      toggleIdea,
+      doneAndDeleteItem,
+      undoLastDelete,
+      dismissDeleteToast,
+      createProject,
+      resetDemoData,
       refreshLibrary,
       flushOfflineQueue,
     ],

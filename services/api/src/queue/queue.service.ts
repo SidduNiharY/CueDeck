@@ -24,12 +24,11 @@ export interface IngestJobPayload {
   url: string;
   sourceType: SourceType;
   coverUrl?: string;
-  rawHtml?: string;
+  savedExcerpt?: string;
   rawText?: string;
   title?: string;
   authorName?: string;
   authorHandle?: string;
-  mediaUrls?: string[];
   attempt: number;
 }
 

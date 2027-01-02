@@ -66,11 +66,6 @@
         "./node_modules/react-native-safe-area-context",
         "../../node_modules/react-native-safe-area-context",
         "./src/types/shims/safe-area-context.d.ts"
-      ],
-      "react-native-webview": [
-        "./node_modules/react-native-webview",
-        "../../node_modules/react-native-webview",
-        "./src/types/shims/webview.d.ts"
       ]
     }
   },

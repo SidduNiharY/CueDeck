@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useShareIntentContext } from 'expo-share-intent';
 import * as Haptics from 'expo-haptics';
-import type { ItemStatus } from '@cuedeck/types';
+import type { IdeaPriority } from '@cuedeck/types';
 import { useCueDeckStore, type CaptureItemResult } from '../store/cuedeckStore';
 import type { ParsedSharePayload, RawSharePayload } from '../types/mobile';
 import { parseShareIntentPayload } from '../utils/shareParser';
@@ -17,7 +17,9 @@ export interface UseShareCaptureReturn {
   saveShare: (overrides?: {
     url?: string;
     title?: string;
-    status?: ItemStatus;
+    isIdea?: boolean;
+    ideaPriority?: IdeaPriority;
+    ideaNotes?: string;
     tags?: string[];
   }) => Promise<CaptureItemResult | null>;
   dismissShare: () => void;
@@ -25,10 +27,11 @@ export interface UseShareCaptureReturn {
 
 /**
  * Orchestrates instant (<150ms) native iOS Share Extension & Android ACTION_SEND capture:
- * parses incoming URL / LinkedIn / X / YouTube / image payload, detects platform via
- * `@cuedeck/types`, saves via `@cuedeck/api-client` (falling back to `@cuedeck/sync`
- * `OfflineMutationQueue` with AsyncStorage when offline), triggers haptic confirmation,
- * and cleans up the native share intent cleanly.
+ * parses incoming URL / LinkedIn / X / YouTube / Blog / Other payload, auto-routes to its
+ * dedicated section (`videos`, `blogs`, `linkedin`, `x`, `other`) via `@cuedeck/types`,
+ * supports optional 1-tap "Save as Idea" + quick note, saves via `@cuedeck/api-client`
+ * (falling back to `@cuedeck/sync` `OfflineMutationQueue` + AsyncStorage when offline),
+ * and fires haptic confirmation.
  */
 export function useShareCapture(
   fallbackPayload?: RawSharePayload,
@@ -64,7 +67,9 @@ export function useShareCapture(
     async (overrides?: {
       url?: string;
       title?: string;
-      status?: ItemStatus;
+      isIdea?: boolean;
+      ideaPriority?: IdeaPriority;
+      ideaNotes?: string;
       tags?: string[];
     }): Promise<CaptureItemResult | null> => {
       const effectivePayload = overrides?.url
@@ -96,12 +101,11 @@ export function useShareCapture(
           title: overrides?.title?.trim() || effectivePayload.title,
           authorName: effectivePayload.authorName,
           authorHandle: effectivePayload.authorHandle,
-          previewExcerpt: effectivePayload.previewExcerpt,
-          rawText: effectivePayload.rawText,
-          mediaUrls: effectivePayload.mediaUris,
-          status: overrides?.status ?? 'inbox',
+          savedExcerpt: effectivePayload.savedExcerpt,
+          isIdea: Boolean(overrides?.isIdea),
+          ideaPriority: overrides?.ideaPriority ?? 'medium',
+          ideaNotes: overrides?.ideaNotes?.trim() ?? '',
           tags: overrides?.tags ?? [],
-          startSeconds: effectivePayload.startSeconds,
         });
 
         setResult(saved);

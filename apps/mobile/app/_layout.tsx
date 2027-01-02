@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { View } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -6,6 +7,7 @@ import {
   ShareIntentProvider,
   useShareIntentContext,
 } from 'expo-share-intent';
+import { UndoDeleteBanner } from '../src/components/UndoDeleteBanner';
 import { CueDeckProvider, useCueDeckStore } from '../src/store/cuedeckStore';
 import '../global.css';
 
@@ -21,7 +23,7 @@ function RootNavigator() {
   }, [hasShareIntent, router]);
 
   return (
-    <>
+    <View style={{ flex: 1, backgroundColor: palette.bg.canvas }}>
       <StatusBar style={themeMode === 'dark' ? 'light' : 'dark'} />
       <Stack
         screenOptions={{
@@ -41,11 +43,13 @@ function RootNavigator() {
         <Stack.Screen
           name="item/[id]"
           options={{
+            presentation: 'modal',
             headerShown: false,
           }}
         />
       </Stack>
-    </>
+      <UndoDeleteBanner />
+    </View>
   );
 }
 

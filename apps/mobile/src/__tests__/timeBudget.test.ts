@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEMO_HIGHLIGHTS, DEMO_ITEMS } from '../data/demoData.js';
+import { getSectionForSourceType } from '@cuedeck/types';
+import { DEMO_ITEMS } from '../data/demoData.js';
 import {
   classifyTimeBudget,
   computeTimeBudgetCounts,
@@ -9,10 +10,10 @@ import {
   matchesTimeBudget,
 } from '../utils/timeBudget.js';
 import { searchLibrary } from '../utils/searchEngine.js';
-import { formatHighlightsMarkdown } from '../utils/markdownExport.js';
+import { formatIdeasExport } from '../utils/markdownExport.js';
 
-describe('timeBudget — Canonical Time-Budget Smart Queue filtering', () => {
-  it('enforces exact docs/CONTRACT.md boundary thresholds (180s / 900s)', () => {
+describe('timeBudget v2 — Videos & Blogs Time-Budget Filtering', () => {
+  it('enforces canonical docs/CONTRACT.md boundary thresholds (180s / 900s)', () => {
     assert.equal(
       classifyTimeBudget({ sourceType: 'youtube_short', durationSeconds: 0 }),
       'quick',
@@ -35,72 +36,68 @@ describe('timeBudget — Canonical Time-Budget Smart Queue filtering', () => {
     );
   });
 
-  it('resolves durationSeconds for video and readTimeSeconds for articles', () => {
-    assert.equal(
-      getEffectiveDurationSeconds({
-        sourceType: 'youtube',
-        durationSeconds: 554,
-        readTimeSeconds: 60,
-      }),
-      554,
+  it('computes accurate bucket counts across dedicated Videos and Blogs sections', () => {
+    const videos = DEMO_ITEMS.filter(
+      (i) => getSectionForSourceType(i.sourceType) === 'videos',
     );
-    assert.equal(
-      getEffectiveDurationSeconds({
-        sourceType: 'linkedin',
-        durationSeconds: 999,
-        readTimeSeconds: 300,
-      }),
-      300,
+    const blogs = DEMO_ITEMS.filter(
+      (i) => getSectionForSourceType(i.sourceType) === 'blogs',
     );
-  });
 
-  it('computes accurate live bucket counts and filtered lists for DEMO_ITEMS', () => {
-    const activeItems = DEMO_ITEMS.filter(
-      (i) => i.status === 'inbox' || i.status === 'queued',
-    );
-    const counts = computeTimeBudgetCounts(activeItems);
+    const videoCounts = computeTimeBudgetCounts(videos);
+    assert.equal(videoCounts.all, videos.length);
+    assert.ok(videoCounts.quick >= 1);
+    assert.ok(videoCounts.break >= 1);
+    assert.ok(videoCounts.deep >= 1);
 
-    assert.equal(counts.all, activeItems.length);
-    assert.equal(counts.quick + counts.break + counts.deep, counts.all);
-    assert.ok(counts.quick >= 3, 'Expected >= 3 Quick <3m items');
-    assert.ok(counts.break >= 3, 'Expected >= 3 Break 5–10m items');
-    assert.ok(counts.deep >= 3, 'Expected >= 3 Deep Dive 20m+ items');
+    const blogCounts = computeTimeBudgetCounts(blogs);
+    assert.equal(blogCounts.all, blogs.length);
+    assert.ok(blogCounts.quick >= 1);
+    assert.ok(blogCounts.break >= 1);
+    assert.ok(blogCounts.deep >= 1);
 
-    const quickItems = filterByTimeBudget(activeItems, 'quick');
-    assert.equal(quickItems.length, counts.quick);
-    for (const item of quickItems) {
-      assert.equal(matchesTimeBudget(item, 'quick'), true);
-      assert.ok(getEffectiveDurationSeconds(item) <= 180);
-    }
-
-    const deepItems = filterByTimeBudget(activeItems, 'deep');
-    assert.equal(deepItems.length, counts.deep);
-    for (const item of deepItems) {
-      assert.ok(getEffectiveDurationSeconds(item) >= 901);
+    const quickVideos = filterByTimeBudget(videos, 'quick');
+    assert.equal(quickVideos.length, videoCounts.quick);
+    for (const v of quickVideos) {
+      assert.equal(matchesTimeBudget(v, 'quick'), true);
+      assert.ok(getEffectiveDurationSeconds(v) <= 180);
     }
   });
 });
 
-describe('searchEngine & markdownExport — Transcript jump & Vault export', () => {
-  it('finds YouTube transcript matches with exact 14:32 timestamp & handles typos', () => {
-    const exact = searchLibrary('write-ahead log', DEMO_ITEMS, DEMO_HIGHLIGHTS);
-    assert.ok(exact.transcripts.length >= 1);
-    const has1432 = exact.transcripts.some((hit) => hit.startSec === 872 && hit.timestampLabel === '14:32');
-    assert.equal(has1432, true);
+describe('searchEngine & ideasExport v2 — Single-index search & Ideas Markdown export', () => {
+  it('searches across Idea notes, checklist steps, tags, domains, and excerpt backups with typo tolerance', () => {
+    const checklistHit = searchLibrary('DLQ replay', DEMO_ITEMS);
+    assert.ok(checklistHit.items.length >= 1);
+    assert.equal(checklistHit.items[0]?.item.id, 'item_yt_durable');
 
-    // 1-typo tolerance: "idempotncy" should still match "idempotency"
-    const typo = searchLibrary('idempotncy', DEMO_ITEMS, DEMO_HIGHLIGHTS);
-    assert.ok(typo.transcripts.length >= 1, 'Expected typo-tolerant transcript hit');
+    // 1-typo tolerance: "idempotncy" -> matches "idempotency" in idea_notes/checklist
+    const typoHit = searchLibrary('idempotncy', DEMO_ITEMS);
+    assert.ok(typoHit.items.length >= 1, 'Expected typo-tolerant match in Idea notes');
+
+    const otherDomainHit = searchLibrary('github.com', DEMO_ITEMS);
+    assert.ok(
+      otherDomainHit.items.some((h) => h.item.sourceType === 'other'),
+      'Expected Other section GitHub item match',
+    );
   });
 
-  it('exports Obsidian & Markdown formats with video timestamp ranges', () => {
-    const itemsById = new Map(DEMO_ITEMS.map((item) => [item.id, item]));
-    const obsidian = formatHighlightsMarkdown(DEMO_HIGHLIGHTS, itemsById, 'obsidian');
-    assert.ok(obsidian.includes('tags: [cuedeck, highlights, knowledge-vault]'));
-    assert.ok(obsidian.includes('14:32 – 15:08'));
+  it('exports Ideas to Build as Markdown, Obsidian, Notion, and JSON with checklists & repo URL', () => {
+    const ideas = DEMO_ITEMS.filter((i) => i.isIdea);
+    assert.ok(ideas.length >= 5);
 
-    const md = formatHighlightsMarkdown(DEMO_HIGHLIGHTS, itemsById, 'markdown');
-    assert.ok(md.includes('# CueDeck Highlights Vault'));
-    assert.ok(md.includes('**[14:32 – 15:08]**'));
+    const obsidian = formatIdeasExport(ideas, 'obsidian');
+    assert.ok(obsidian.includes('tags: [cuedeck, ideas, build-backlog]'));
+    assert.ok(obsidian.includes('- [x]'));
+    assert.ok(obsidian.includes('- [ ]'));
+    assert.ok(obsidian.includes('https://github.com/SidduNiharY/CueDeck'));
+
+    const md = formatIdeasExport(ideas, 'markdown');
+    assert.ok(md.includes('# CueDeck Ideas to Build'));
+
+    const jsonStr = formatIdeasExport(ideas, 'json');
+    const parsed = JSON.parse(jsonStr) as { itemCount: number; ideas: unknown[] };
+    assert.equal(parsed.itemCount, ideas.length);
+    assert.equal(parsed.ideas.length, ideas.length);
   });
 });

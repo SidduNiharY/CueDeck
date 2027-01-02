@@ -12,14 +12,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Store defines the persistence operations required by the worker pipeline.
+// Store defines the persistence operations required by the CueDeck v2 worker pipeline.
 type Store interface {
 	Ping(ctx context.Context) error
 	GetMediaItem(ctx context.Context, itemID string) (*model.MediaItem, error)
 	UpdateMetadata(ctx context.Context, itemID string, upd model.MetadataUpdate) error
 	UpdateCover(ctx context.Context, itemID string, upd model.CoverUpdate) error
 	MarkFailed(ctx context.Context, itemID string, errMsg string) error
-	GetHighlightsByItem(ctx context.Context, itemID string) ([]model.Highlight, error)
 	InsertSyncEvent(ctx context.Context, userID, entityType, entityID, action string, payload map[string]any) error
 	Close()
 }
@@ -61,7 +60,7 @@ func (s *PostgresStore) Close() {
 	s.pool.Close()
 }
 
-// GetMediaItem fetches a single media item row by ID.
+// GetMediaItem fetches a single v2 media_items row by ID along with its tag names.
 func (s *PostgresStore) GetMediaItem(ctx context.Context, itemID string) (*model.MediaItem, error) {
 	const q = `
 		SELECT
@@ -70,20 +69,22 @@ func (s *PostgresStore) GetMediaItem(ctx context.Context, itemID string) (*model
 			source_type,
 			COALESCE(canonical_url, ''),
 			COALESCE(original_url, ''),
+			COALESCE(domain, ''),
 			COALESCE(title, ''),
 			COALESCE(author_name, ''),
 			COALESCE(author_handle, ''),
 			COALESCE(author_avatar_key, ''),
-			COALESCE(preview_excerpt, ''),
+			COALESCE(saved_excerpt, ''),
 			COALESCE(cover_image_key, ''),
 			COALESCE(cover_blurhash, ''),
 			duration_seconds,
 			read_time_seconds,
-			COALESCE(reader_markdown, ''),
-			COALESCE(chapters_json, '[]'::jsonb),
-			COALESCE(transcript_json, '[]'::jsonb),
-			COALESCE(media_keys_json, '[]'::jsonb),
-			COALESCE(status, 'inbox'),
+			COALESCE(is_idea, false),
+			COALESCE(idea_status, 'saved'),
+			COALESCE(idea_priority, 'medium'),
+			COALESCE(idea_notes, ''),
+			COALESCE(idea_checklist_json, '[]'::jsonb),
+			COALESCE(repo_url, ''),
 			COALESCE(ingest_status, 'pending'),
 			COALESCE(ingest_error, ''),
 			created_at,
@@ -93,12 +94,12 @@ func (s *PostgresStore) GetMediaItem(ctx context.Context, itemID string) (*model
 	`
 
 	var (
-		it          model.MediaItem
-		sourceStr   string
-		ingestStr   string
-		chaptersRaw []byte
-		transRaw    []byte
-		mediaRaw    []byte
+		it           model.MediaItem
+		sourceStr    string
+		ideaStatus   string
+		ideaPriority string
+		ingestStr    string
+		checklistRaw []byte
 	)
 	err := s.pool.QueryRow(ctx, q, itemID).Scan(
 		&it.ID,
@@ -106,20 +107,22 @@ func (s *PostgresStore) GetMediaItem(ctx context.Context, itemID string) (*model
 		&sourceStr,
 		&it.CanonicalURL,
 		&it.OriginalURL,
+		&it.Domain,
 		&it.Title,
 		&it.AuthorName,
 		&it.AuthorHandle,
 		&it.AuthorAvatarKey,
-		&it.PreviewExcerpt,
+		&it.SavedExcerpt,
 		&it.CoverImageKey,
 		&it.CoverBlurhash,
 		&it.DurationSeconds,
 		&it.ReadTimeSeconds,
-		&it.ReaderMarkdown,
-		&chaptersRaw,
-		&transRaw,
-		&mediaRaw,
-		&it.Status,
+		&it.IsIdea,
+		&ideaStatus,
+		&ideaPriority,
+		&it.IdeaNotes,
+		&checklistRaw,
+		&it.RepoURL,
 		&ingestStr,
 		&it.IngestError,
 		&it.CreatedAt,
@@ -133,10 +136,10 @@ func (s *PostgresStore) GetMediaItem(ctx context.Context, itemID string) (*model
 	}
 
 	it.SourceType = model.SourceType(sourceStr)
+	it.IdeaStatus = model.IdeaStatus(ideaStatus)
+	it.IdeaPriority = model.IdeaPriority(ideaPriority)
 	it.IngestStatus = model.IngestStatus(ingestStr)
-	_ = json.Unmarshal(chaptersRaw, &it.Chapters)
-	_ = json.Unmarshal(transRaw, &it.Transcript)
-	_ = json.Unmarshal(mediaRaw, &it.MediaKeys)
+	_ = json.Unmarshal(checklistRaw, &it.IdeaChecklist)
 
 	tagRows, tagErr := s.pool.Query(ctx, `
 		SELECT t.name
@@ -157,58 +160,36 @@ func (s *PostgresStore) GetMediaItem(ctx context.Context, itemID string) (*model
 	return &it, nil
 }
 
-// UpdateMetadata writes enriched platform metadata, markdown, chapters, and transcript.
+// UpdateMetadata writes enriched lightweight preview metadata and saved excerpt backup.
 func (s *PostgresStore) UpdateMetadata(ctx context.Context, itemID string, upd model.MetadataUpdate) error {
-	chapters := upd.Chapters
-	if chapters == nil {
-		chapters = []model.Chapter{}
-	}
-	transcript := upd.Transcript
-	if transcript == nil {
-		transcript = []model.TranscriptSegment{}
-	}
-
-	chaptersJSON, err := json.Marshal(chapters)
-	if err != nil {
-		return fmt.Errorf("marshal chapters_json: %w", err)
-	}
-	transcriptJSON, err := json.Marshal(transcript)
-	if err != nil {
-		return fmt.Errorf("marshal transcript_json: %w", err)
-	}
-
 	const q = `
 		UPDATE media_items
 		SET
 			source_type       = COALESCE(NULLIF($2, ''), source_type),
 			canonical_url     = COALESCE(NULLIF($3, ''), canonical_url),
-			title             = COALESCE(NULLIF($4, ''), title),
-			author_name       = COALESCE(NULLIF($5, ''), author_name),
-			author_handle     = COALESCE(NULLIF($6, ''), author_handle),
-			preview_excerpt   = COALESCE(NULLIF($7, ''), preview_excerpt),
-			duration_seconds  = COALESCE($8, duration_seconds),
-			read_time_seconds = COALESCE($9, read_time_seconds),
-			reader_markdown   = COALESCE(NULLIF($10, ''), reader_markdown),
-			chapters_json     = $11::jsonb,
-			transcript_json   = $12::jsonb,
-			ingest_status     = $13,
-			ingest_error      = NULLIF($14, ''),
+			domain            = COALESCE(NULLIF($4, ''), domain),
+			title             = COALESCE(NULLIF($5, ''), title),
+			author_name       = COALESCE(NULLIF($6, ''), author_name),
+			author_handle     = COALESCE(NULLIF($7, ''), author_handle),
+			saved_excerpt     = COALESCE(NULLIF($8, ''), saved_excerpt),
+			duration_seconds  = COALESCE($9, duration_seconds),
+			read_time_seconds = COALESCE($10, read_time_seconds),
+			ingest_status     = $11,
+			ingest_error      = NULLIF($12, ''),
 			updated_at        = NOW()
 		WHERE id = $1
 	`
-	_, err = s.pool.Exec(ctx, q,
+	_, err := s.pool.Exec(ctx, q,
 		itemID,
 		string(upd.SourceType),
 		upd.CanonicalURL,
+		upd.Domain,
 		upd.Title,
 		upd.AuthorName,
 		upd.AuthorHandle,
-		upd.PreviewExcerpt,
+		upd.SavedExcerpt,
 		upd.DurationSeconds,
 		upd.ReadTimeSeconds,
-		upd.ReaderMarkdown,
-		string(chaptersJSON),
-		string(transcriptJSON),
 		string(upd.IngestStatus),
 		upd.IngestError,
 	)
@@ -218,33 +199,22 @@ func (s *PostgresStore) UpdateMetadata(ctx context.Context, itemID string, upd m
 	return nil
 }
 
-// UpdateCover stores optimized cover key, blurhash, optional avatar, and archived media keys.
+// UpdateCover stores optimized permanent cover key, blurhash, and optional avatar key.
 func (s *PostgresStore) UpdateCover(ctx context.Context, itemID string, upd model.CoverUpdate) error {
-	keys := upd.MediaKeys
-	if keys == nil {
-		keys = []string{}
-	}
-	keysJSON, err := json.Marshal(keys)
-	if err != nil {
-		return fmt.Errorf("marshal media_keys_json: %w", err)
-	}
-
 	const q = `
 		UPDATE media_items
 		SET
 			cover_image_key   = COALESCE(NULLIF($2, ''), cover_image_key),
 			cover_blurhash    = COALESCE(NULLIF($3, ''), cover_blurhash),
 			author_avatar_key = COALESCE(NULLIF($4, ''), author_avatar_key),
-			media_keys_json   = CASE WHEN jsonb_array_length($5::jsonb) > 0 THEN $5::jsonb ELSE media_keys_json END,
 			updated_at        = NOW()
 		WHERE id = $1
 	`
-	_, err = s.pool.Exec(ctx, q,
+	_, err := s.pool.Exec(ctx, q,
 		itemID,
 		upd.CoverImageKey,
 		upd.CoverBlurhash,
 		upd.AuthorAvatarKey,
-		string(keysJSON),
 	)
 	if err != nil {
 		return fmt.Errorf("update cover for %s: %w", itemID, err)
@@ -267,54 +237,6 @@ func (s *PostgresStore) MarkFailed(ctx context.Context, itemID string, errMsg st
 		return fmt.Errorf("mark failed for %s: %w", itemID, err)
 	}
 	return nil
-}
-
-// GetHighlightsByItem fetches all highlights associated with a media item for search indexing.
-func (s *PostgresStore) GetHighlightsByItem(ctx context.Context, itemID string) ([]model.Highlight, error) {
-	const q = `
-		SELECT
-			id::text,
-			item_id::text,
-			user_id::text,
-			kind,
-			COALESCE(quote_text, ''),
-			COALESCE(note, ''),
-			COALESCE(color, 'amber'),
-			COALESCE(start_offset_or_sec, 0),
-			COALESCE(end_offset_or_sec, 0),
-			created_at,
-			updated_at
-		FROM highlights
-		WHERE item_id = $1
-		ORDER BY created_at ASC
-	`
-	rows, err := s.pool.Query(ctx, q, itemID)
-	if err != nil {
-		return nil, fmt.Errorf("query highlights for %s: %w", itemID, err)
-	}
-	defer rows.Close()
-
-	var out []model.Highlight
-	for rows.Next() {
-		var h model.Highlight
-		if err := rows.Scan(
-			&h.ID,
-			&h.ItemID,
-			&h.UserID,
-			&h.Kind,
-			&h.QuoteText,
-			&h.Note,
-			&h.Color,
-			&h.StartOffsetOrSec,
-			&h.EndOffsetOrSec,
-			&h.CreatedAt,
-			&h.UpdatedAt,
-		); err != nil {
-			return nil, fmt.Errorf("scan highlight: %w", err)
-		}
-		out = append(out, h)
-	}
-	return out, rows.Err()
 }
 
 // InsertSyncEvent appends a delta-sync record so offline/polling clients catch worker enrichment.

@@ -28,14 +28,14 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self' https: http: data: blob: ws: wss:; img-src 'self' https: http: data: blob:; style-src 'self' 'unsafe-inline' https:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; connect-src 'self' http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:* https: wss:; frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com;"
+      "csp": "default-src 'self' https: http: data: blob: ws: wss:; img-src 'self' https: http: data: blob:; style-src 'self' 'unsafe-inline' https:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; connect-src 'self' http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:* https: wss:;"
     }
   },
   "bundle": {
     "active": true,
     "targets": "all",
-    "shortDescription": "Cross-platform personal media inbox & universal highlights studio",
-    "longDescription": "CueDeck is a calm, distraction-free media queue, offline reader, YouTube studio player, and universal highlights engine synced across macOS, Windows, iOS, Android, and Web.",
+    "shortDescription": "Visual link deck & Ideas-to-Build workspace for macOS and Windows",
+    "longDescription": "CueDeck v2 is a calm visual link deck that auto-sorts Videos, Blogs, LinkedIn, X, and Other links with direct redirects and a lightweight Ideas-to-Build workspace synced across macOS, Windows, iOS, Android, and Web.",
     "category": "Productivity",
     "icon": [
       "icons/32x32.png",

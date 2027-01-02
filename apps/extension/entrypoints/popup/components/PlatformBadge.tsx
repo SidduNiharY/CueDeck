@@ -10,9 +10,10 @@ interface PlatformBadgeProps {
 const DESIGN_PLATFORM_DOT: Record<SourceType, Record<ThemeMode, string>> = {
   youtube: { light: '#D9382E', dark: '#F26457' },
   youtube_short: { light: '#D9382E', dark: '#F26457' },
+  blog: { light: '#2D7A5E', dark: '#58B894' },
   linkedin: { light: '#1D67A8', dark: '#5CA1E3' },
   x: { light: '#1C1917', dark: '#E7E5E4' },
-  blog: { light: '#2D7A5E', dark: '#58B894' },
+  other: { light: '#57534E', dark: '#A8A49C' },
 };
 
 export function PlatformBadge({ sourceType, theme }: PlatformBadgeProps) {

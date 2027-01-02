@@ -236,8 +236,6 @@ export class SyncGateway
 
   private mapSyncEventToLiveType(entityType: string, action: string): string {
     if (entityType === 'media_item') return `item.${action}`;
-    if (entityType === 'highlight') return `highlight.${action}`;
-    if (entityType === 'playback_progress') return 'playback.updated';
     if (entityType === 'collection') return 'collection.updated';
     if (entityType === 'tag') return 'tag.updated';
     return `${entityType}.${action}`;

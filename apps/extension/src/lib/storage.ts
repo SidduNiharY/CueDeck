@@ -11,8 +11,8 @@ import {
   type RecentSaveEntry,
 } from '@/src/types';
 
-const SETTINGS_KEY = 'cuedeck:ext:settings_v1';
-const RECENT_SAVES_KEY = 'cuedeck:ext:recent_saves_v1';
+const SETTINGS_KEY = 'cuedeck:ext:settings_v2';
+const RECENT_SAVES_KEY = 'cuedeck:ext:recent_saves_v2';
 const MAX_RECENT_SAVES = 12;
 
 function getChromeStorageArea(): ChromeStorageAreaLike | null {
@@ -40,7 +40,7 @@ export function getOfflineQueue(): OfflineMutationQueue {
   if (!queueSingleton) {
     queueSingleton = new OfflineMutationQueue({
       storage: createExtensionSyncStorage(),
-      storageKey: 'extension_offline_queue_v1',
+      storageKey: 'extension_offline_queue_v2',
       defaultMaxAttempts: 5,
       baseRetryDelayMs: 2_000,
       maxRetryDelayMs: 120_000,

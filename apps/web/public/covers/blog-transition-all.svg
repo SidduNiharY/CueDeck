@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" fill="none">
   <rect width="960" height="600" fill="#F8F5EE"/>
-  <text x="72" y="92" fill="#C2410C" font-family="ui-monospace, monospace" font-size="14" font-weight="600" letter-spacing="1.6">DESIGN ENGINEERING NOTE</text>
-  <text x="72" y="168" fill="#1C1917" font-family="Georgia, serif" font-size="52" font-weight="500" letter-spacing="-1.4">cubic-bezier(0.23, 1, 0.32, 1)</text>
+  <text x="72" y="122" fill="#C2410C" font-family="ui-monospace, monospace" font-size="14" font-weight="600" letter-spacing="1.6">DESIGN ENGINEERING NOTE</text>
+  <text x="72" y="182" fill="#1C1917" font-family="Georgia, serif" font-size="52" font-weight="500" letter-spacing="-1.4">cubic-bezier(0.23, 1, 0.32, 1)</text>
   <!-- Motion curve graph -->
   <g transform="translate(72, 232)">
     <rect width="816" height="296" rx="18" fill="#FFFFFF" stroke="#1C1917" stroke-opacity="0.09"/>

@@ -3,7 +3,6 @@ import {
   uuid,
   text,
   integer,
-  doublePrecision,
   boolean,
   timestamp,
   jsonb,
@@ -25,28 +24,29 @@ export type Platform =
 export type SourceType =
   | 'youtube'
   | 'youtube_short'
+  | 'blog'
   | 'linkedin'
   | 'x'
-  | 'blog';
+  | 'other';
 
-export type ItemStatus = 'inbox' | 'queued' | 'archived' | 'snoozed' | 'cold';
+export type ContentSection =
+  | 'videos'
+  | 'blogs'
+  | 'linkedin'
+  | 'x'
+  | 'other'
+  | 'ideas';
+
+export type IdeaStatus = 'saved' | 'planned' | 'building' | 'implemented';
+
+export type IdeaPriority = 'low' | 'medium' | 'high';
 
 export type IngestStatus = 'pending' | 'ready' | 'partial' | 'failed';
 
-export type HighlightKind = 'text' | 'video_timestamp';
-
-export type HighlightColor = 'amber' | 'emerald' | 'sky' | 'rose' | 'violet';
-
-export interface VideoChapter {
-  title: string;
-  startSec: number;
-  endSec?: number;
-}
-
-export interface TranscriptSegment {
-  startSec: number;
-  endSec: number;
+export interface IdeaChecklistItem {
+  id: string;
   text: string;
+  done: boolean;
 }
 
 export const users = pgTable('users', {
@@ -72,7 +72,7 @@ export const devices = pgTable(
       .references(() => users.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
     platform: text('platform').$type<Platform>().notNull(),
-    refreshTokenHash: text('refresh_token_hash').notNull(),
+    refreshTokenHash: text('refresh_token_hash'),
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -93,21 +93,31 @@ export const mediaItems = pgTable(
     sourceType: text('source_type').$type<SourceType>().notNull(),
     canonicalUrl: text('canonical_url').notNull(),
     originalUrl: text('original_url').notNull(),
+    domain: text('domain').default('').notNull(),
     title: text('title').default('').notNull(),
     authorName: text('author_name'),
     authorHandle: text('author_handle'),
     authorAvatarKey: text('author_avatar_key'),
-    previewExcerpt: text('preview_excerpt'),
+    savedExcerpt: text('saved_excerpt'),
     coverImageKey: text('cover_image_key'),
     coverBlurhash: text('cover_blurhash'),
     durationSeconds: integer('duration_seconds'),
     readTimeSeconds: integer('read_time_seconds'),
-    readerMarkdown: text('reader_markdown'),
-    chaptersJson: jsonb('chapters_json').$type<VideoChapter[]>().default([]).notNull(),
-    transcriptJson: jsonb('transcript_json').$type<TranscriptSegment[]>().default([]).notNull(),
-    mediaKeysJson: jsonb('media_keys_json').$type<string[]>().default([]).notNull(),
-    status: text('status').$type<ItemStatus>().default('inbox').notNull(),
-    snoozedUntil: timestamp('snoozed_until', { withTimezone: true }),
+    isIdea: boolean('is_idea').default(false).notNull(),
+    ideaStatus: text('idea_status')
+      .$type<IdeaStatus>()
+      .default('saved')
+      .notNull(),
+    ideaPriority: text('idea_priority')
+      .$type<IdeaPriority>()
+      .default('medium')
+      .notNull(),
+    ideaNotes: text('idea_notes').default('').notNull(),
+    ideaChecklistJson: jsonb('idea_checklist_json')
+      .$type<IdeaChecklistItem[]>()
+      .default([])
+      .notNull(),
+    repoUrl: text('repo_url'),
     ingestStatus: text('ingest_status')
       .$type<IngestStatus>()
       .default('pending')
@@ -121,66 +131,14 @@ export const mediaItems = pgTable(
       .notNull(),
   },
   (table) => [
-    index('media_items_user_status_idx').on(table.userId, table.status),
     index('media_items_user_source_idx').on(table.userId, table.sourceType),
+    index('media_items_user_idea_idx').on(
+      table.userId,
+      table.isIdea,
+      table.ideaStatus,
+    ),
     index('media_items_user_created_idx').on(table.userId, table.createdAt),
     index('media_items_ingest_status_idx').on(table.ingestStatus),
-  ],
-);
-
-export const playbackProgress = pgTable(
-  'playback_progress',
-  {
-    id: uuid('id').defaultRandom().primaryKey(),
-    itemId: uuid('item_id')
-      .notNull()
-      .references(() => mediaItems.id, { onDelete: 'cascade' }),
-    userId: uuid('user_id')
-      .notNull()
-      .references(() => users.id, { onDelete: 'cascade' }),
-    positionSeconds: doublePrecision('position_seconds').default(0).notNull(),
-    scrollPercent: doublePrecision('scroll_percent').default(0).notNull(),
-    completed: boolean('completed').default(false).notNull(),
-    updatedAt: timestamp('updated_at', { withTimezone: true })
-      .defaultNow()
-      .notNull(),
-  },
-  (table) => [
-    uniqueIndex('playback_progress_user_item_uidx').on(
-      table.userId,
-      table.itemId,
-    ),
-  ],
-);
-
-export const highlights = pgTable(
-  'highlights',
-  {
-    id: uuid('id').defaultRandom().primaryKey(),
-    itemId: uuid('item_id')
-      .notNull()
-      .references(() => mediaItems.id, { onDelete: 'cascade' }),
-    userId: uuid('user_id')
-      .notNull()
-      .references(() => users.id, { onDelete: 'cascade' }),
-    kind: text('kind').$type<HighlightKind>().notNull(),
-    quoteText: text('quote_text').notNull(),
-    note: text('note'),
-    color: text('color').$type<HighlightColor>().default('amber').notNull(),
-    startOffsetOrSec: doublePrecision('start_offset_or_sec')
-      .default(0)
-      .notNull(),
-    endOffsetOrSec: doublePrecision('end_offset_or_sec').default(0).notNull(),
-    createdAt: timestamp('created_at', { withTimezone: true })
-      .defaultNow()
-      .notNull(),
-    updatedAt: timestamp('updated_at', { withTimezone: true })
-      .defaultNow()
-      .notNull(),
-  },
-  (table) => [
-    index('highlights_user_item_idx').on(table.userId, table.itemId),
-    index('highlights_user_created_idx').on(table.userId, table.createdAt),
   ],
 );
 
@@ -252,7 +210,10 @@ export const syncEvents = pgTable(
     entityType: text('entity_type').notNull(),
     entityId: uuid('entity_id').notNull(),
     action: text('action').notNull(),
-    payload: jsonb('payload').$type<Record<string, unknown>>().default({}).notNull(),
+    payload: jsonb('payload')
+      .$type<Record<string, unknown>>()
+      .default({})
+      .notNull(),
     createdAt: timestamp('created_at', { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -264,10 +225,8 @@ export const syncEvents = pgTable(
 export const usersRelations = relations(users, ({ many }) => ({
   devices: many(devices),
   mediaItems: many(mediaItems),
-  highlights: many(highlights),
   collections: many(collections),
   tags: many(tags),
-  playbackProgress: many(playbackProgress),
   syncEvents: many(syncEvents),
 }));
 
@@ -276,8 +235,6 @@ export const mediaItemsRelations = relations(mediaItems, ({ one, many }) => ({
     fields: [mediaItems.userId],
     references: [users.id],
   }),
-  highlights: many(highlights),
-  playbackProgress: many(playbackProgress),
   itemCollections: many(itemCollections),
   itemTags: many(itemTags),
 }));
@@ -323,36 +280,9 @@ export const itemTagsRelations = relations(itemTags, ({ one }) => ({
   }),
 }));
 
-export const highlightsRelations = relations(highlights, ({ one }) => ({
-  item: one(mediaItems, {
-    fields: [highlights.itemId],
-    references: [mediaItems.id],
-  }),
-  user: one(users, {
-    fields: [highlights.userId],
-    references: [users.id],
-  }),
-}));
-
-export const playbackProgressRelations = relations(
-  playbackProgress,
-  ({ one }) => ({
-    item: one(mediaItems, {
-      fields: [playbackProgress.itemId],
-      references: [mediaItems.id],
-    }),
-    user: one(users, {
-      fields: [playbackProgress.userId],
-      references: [users.id],
-    }),
-  }),
-);
-
 export type UserRow = typeof users.$inferSelect;
 export type DeviceRow = typeof devices.$inferSelect;
 export type MediaItemRow = typeof mediaItems.$inferSelect;
-export type PlaybackProgressRow = typeof playbackProgress.$inferSelect;
-export type HighlightRow = typeof highlights.$inferSelect;
 export type CollectionRow = typeof collections.$inferSelect;
 export type TagRow = typeof tags.$inferSelect;
 export type SyncEventRow = typeof syncEvents.$inferSelect;

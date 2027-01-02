@@ -8,30 +8,22 @@ const GROUPS = [
   {
     title: "Navigation",
     items: [
-      { keys: ["⌘", "K"], label: "Instant search & transcript jump" },
-      { keys: ["N"], label: "Quick capture URL or post snapshot" },
-      { keys: ["H"], label: "Open Highlights Vault" },
+      { keys: ["⌘", "K"], label: "Instant search (titles, notes, checklists, excerpts)" },
+      { keys: ["⌘", "↵"], label: "Open external link directly from search" },
+      { keys: ["N"], label: "Save a new link" },
       { keys: ["T"], label: "Toggle Warm Paper / Obsidian Ink" },
-      { keys: ["?"], label: "Toggle this shortcuts guide" },
-      { keys: ["Esc"], label: "Close active sheet or reader" },
+      { keys: ["?"], label: "Toggle keyboard shortcuts guide" },
+      { keys: ["Esc"], label: "Close active panel or modal" },
     ],
   },
   {
-    title: "Feed Triage",
+    title: "Deck Actions",
     items: [
-      { keys: ["J", "K"], label: "Move card selection down / up" },
-      { keys: ["Enter"], label: "Open selected item in Studio" },
-      { keys: ["Q"], label: "Move selected item to Queue" },
-      { keys: ["E"], label: "Archive selected item" },
-      { keys: ["S"], label: "Snooze selected item until tomorrow" },
-    ],
-  },
-  {
-    title: "Reader & Video Studio",
-    items: [
-      { keys: ["Space"], label: "Play / Pause video playback" },
-      { keys: ["←", "→"], label: "Seek ±10s or change carousel slide" },
-      { keys: ["M"], label: "Capture Highlight Moment in video" },
+      { keys: ["J", "K"], label: "Move card focus down / up" },
+      { keys: ["Enter"], label: "Open Idea Panel for selected card" },
+      { keys: ["O"], label: "Redirect straight to original URL" },
+      { keys: ["I"], label: "Toggle Save as Idea to Build" },
+      { keys: ["D"], label: "Done & Delete (with 5-second Undo)" },
     ],
   },
 ];
@@ -63,7 +55,7 @@ export function ShortcutsModal() {
         style={{
           animation: "modalPop 180ms cubic-bezier(0.23, 1, 0.32, 1)",
         }}
-        className="w-full max-w-lg rounded-[16px] bg-elevated p-6 shadow-floating"
+        className="w-full max-w-lg rounded-[16px] bg-elevated p-6 shadow-floating border border-hairline"
       >
         <style jsx>{`
           @keyframes modalPop {
@@ -83,7 +75,7 @@ export function ShortcutsModal() {
               Keyboard Shortcuts
             </h2>
             <p className="mt-0.5 text-[12.5px] text-ink-secondary">
-              Built for zero-friction triage and fast recall.
+              Fast triage, direct redirect, and zero-friction idea capture.
             </p>
           </div>
           <button
@@ -109,7 +101,7 @@ export function ShortcutsModal() {
                     className="flex items-center justify-between rounded-[8px] px-2 py-1.5 text-[13px] hover:bg-surface-hover"
                   >
                     <span className="text-ink-secondary">{row.label}</span>
-                    <span className="flex items-center gap-1">
+                    <span className="flex items-center gap-1 shrink-0">
                       {row.keys.map((k) => (
                         <kbd
                           key={k}

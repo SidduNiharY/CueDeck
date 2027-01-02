@@ -1,6 +1,6 @@
 apiVersion: v2
 name: cuedeck
-description: Cross-Platform Personal Media Queue, Distraction-Free Reader/Player, Rich Cover Previews & Universal Highlights Engine
+description: Cross-Platform Visual Link Deck, Permanent Cover Previews & Ideas-to-Build Workspace
 type: application
 version: 0.1.0
 appVersion: "1.0.0"

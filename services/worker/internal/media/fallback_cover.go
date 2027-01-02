@@ -8,18 +8,19 @@ import (
 	"image/color"
 	"net/url"
 	"strings"
-	"unicode"
 
 	"github.com/cuedeck/worker/internal/model"
 )
 
-// FallbackCoverInput configures a deterministic typographic cover card.
+// FallbackCoverInput configures a minimal deterministic typographic cover card.
+// Designed for CueDeck v2: title + domain + subtle platform accent (never mimicking
+// a tweet card, LinkedIn UI, or player chrome).
 type FallbackCoverInput struct {
 	ItemID          string
 	SourceType      model.SourceType
 	Title           string
+	Domain          string
 	AuthorName      string
-	AuthorHandle    string
 	CanonicalURL    string
 	DurationSeconds *int
 	ReadTimeSeconds *int
@@ -37,7 +38,7 @@ type platformPalette struct {
 }
 
 func paletteFor(source model.SourceType, seed uint64) platformPalette {
-	// CueDeck "Quiet Studio" palettes with subtle deterministic tint variations.
+	// CueDeck "Quiet Studio" Obsidian surfaces with subtle deterministic tint variations.
 	variants := []struct {
 		bgStart, bgEnd string
 	}{
@@ -50,9 +51,9 @@ func paletteFor(source model.SourceType, seed uint64) platformPalette {
 
 	switch source {
 	case model.SourceYouTube, model.SourceYouTubeShort:
-		label := "YOUTUBE"
+		label := "VIDEO"
 		if source == model.SourceYouTubeShort {
-			label = "SHORTS"
+			label = "SHORT"
 		}
 		return platformPalette{
 			Label:   label,
@@ -77,7 +78,7 @@ func paletteFor(source model.SourceType, seed uint64) platformPalette {
 		}
 	case model.SourceX:
 		return platformPalette{
-			Label:   "X THREAD",
+			Label:   "X",
 			Accent:  "#E4E4E7",
 			Accent2: "#71717A",
 			BgStart: "#0D0D0F",
@@ -86,9 +87,9 @@ func paletteFor(source model.SourceType, seed uint64) platformPalette {
 			Muted:   "#A1A1AA",
 			Border:  "#2B2B30",
 		}
-	default:
+	case model.SourceBlog:
 		return platformPalette{
-			Label:   "ARTICLE",
+			Label:   "BLOG",
 			Accent:  "#F59E0B",
 			Accent2: "#D97706",
 			BgStart: v.bgStart,
@@ -97,47 +98,51 @@ func paletteFor(source model.SourceType, seed uint64) platformPalette {
 			Muted:   "#A8A29E",
 			Border:  "#2E2B26",
 		}
+	default:
+		return platformPalette{
+			Label:   "LINK",
+			Accent:  "#10B981",
+			Accent2: "#059669",
+			BgStart: v.bgStart,
+			BgEnd:   v.bgEnd,
+			Ink:     "#F5F5F7",
+			Muted:   "#A1A1AA",
+			Border:  "#25302B",
+		}
 	}
 }
 
-// GenerateFallbackCoverSVG creates a deterministic, crisp 1200x630 editorial SVG card
-// and a companion blurhash string matching its palette.
+// GenerateFallbackCoverSVG creates a minimal, crisp 1200x630 editorial SVG cover card
+// (title + domain + subtle platform accent) and a companion blurhash string.
 func GenerateFallbackCoverSVG(in FallbackCoverInput) ([]byte, string) {
 	seed := hashSeed(in.ItemID + "|" + in.Title + "|" + string(in.SourceType))
 	p := paletteFor(in.SourceType, seed)
 
+	domain := strings.TrimSpace(in.Domain)
+	if domain == "" {
+		domain = domainFromURL(in.CanonicalURL)
+	}
+
 	title := strings.TrimSpace(in.Title)
 	if title == "" {
-		title = "Saved from " + domainFromURL(in.CanonicalURL)
+		title = "Saved link · " + domain
 	}
 	lines := wrapText(title, 34, 3)
 
-	author := strings.TrimSpace(in.AuthorName)
-	if author == "" {
-		author = strings.TrimSpace(in.AuthorHandle)
-	}
-	if author == "" {
-		author = domainFromURL(in.CanonicalURL)
-	}
-	if author == "" {
-		author = "CueDeck Library"
-	}
-	initials := authorInitials(author)
-	domain := domainFromURL(in.CanonicalURL)
 	metaPill := formatMetaPill(in.DurationSeconds, in.ReadTimeSeconds)
 
-	// Deterministic subtle decorative ring placement.
+	// Deterministic subtle decorative glow/arc placement.
 	cx := 920 + int(seed%180)
 	cy := 120 + int((seed>>8)%220)
 	r1 := 240 + int((seed>>16)%90)
 	r2 := 140 + int((seed>>24)%70)
 
 	var titleSVG strings.Builder
-	startY := 250
+	startY := 270
 	if len(lines) == 1 {
-		startY = 305
+		startY = 320
 	} else if len(lines) == 2 {
-		startY = 278
+		startY = 294
 	}
 	for i, line := range lines {
 		y := startY + i*68
@@ -158,15 +163,9 @@ func GenerateFallbackCoverSVG(in FallbackCoverInput) ([]byte, string) {
 		)
 	}
 
-	subtitle := author
-	if in.AuthorHandle != "" && !strings.EqualFold(in.AuthorHandle, author) {
-		handle := in.AuthorHandle
-		if !strings.HasPrefix(handle, "@") {
-			handle = "@" + handle
-		}
-		subtitle = author + " · " + handle
-	} else if domain != "" && !strings.EqualFold(domain, author) {
-		subtitle = author + " · " + domain
+	footerLeft := domain
+	if author := strings.TrimSpace(in.AuthorName); author != "" && !strings.EqualFold(author, domain) {
+		footerLeft = domain + " · " + truncateRunes(author, 28)
 	}
 
 	badgeW := 48 + len(p.Label)*11
@@ -177,11 +176,11 @@ func GenerateFallbackCoverSVG(in FallbackCoverInput) ([]byte, string) {
       <stop offset="100%%" stop-color="%s"/>
     </linearGradient>
     <radialGradient id="glow" cx="50%%" cy="50%%" r="50%%">
-      <stop offset="0%%" stop-color="%s" stop-opacity="0.24"/>
+      <stop offset="0%%" stop-color="%s" stop-opacity="0.22"/>
       <stop offset="100%%" stop-color="%s" stop-opacity="0"/>
     </radialGradient>
     <pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse">
-      <path d="M 48 0 L 0 0 0 48" fill="none" stroke="#FFFFFF" stroke-opacity="0.035" stroke-width="1"/>
+      <path d="M 48 0 L 0 0 0 48" fill="none" stroke="#FFFFFF" stroke-opacity="0.03" stroke-width="1"/>
     </pattern>
   </defs>
   <rect width="1200" height="630" fill="url(#bg)"/>
@@ -195,12 +194,10 @@ func GenerateFallbackCoverSVG(in FallbackCoverInput) ([]byte, string) {
 %s
   <g>
 %s  </g>
-  <line x1="80" y1="486" x2="1120" y2="486" stroke="%s" stroke-width="1"/>
-  <circle cx="108" cy="538" r="28" fill="%s" fill-opacity="0.18" stroke="%s" stroke-opacity="0.55" stroke-width="1.5"/>
-  <text x="108" y="545" text-anchor="middle" fill="%s" font-family="ui-sans-serif, -apple-system, Inter, sans-serif" font-size="18" font-weight="600">%s</text>
-  <text x="154" y="534" fill="%s" font-family="ui-sans-serif, -apple-system, Inter, sans-serif" font-size="21" font-weight="500">%s</text>
-  <text x="154" y="560" fill="%s" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15">%s</text>
-  <text x="1120" y="545" text-anchor="end" fill="%s" fill-opacity="0.65" font-family="ui-sans-serif, -apple-system, Inter, sans-serif" font-size="15" font-weight="600" letter-spacing="0.1em">CUEDECK</text>
+  <line x1="80" y1="504" x2="1120" y2="504" stroke="%s" stroke-width="1"/>
+  <rect x="80" y="534" width="10" height="10" rx="3" fill="%s"/>
+  <text x="104" y="545" fill="%s" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="500">%s</text>
+  <text x="1120" y="545" text-anchor="end" fill="%s" fill-opacity="0.65" font-family="ui-sans-serif, -apple-system, Inter, sans-serif" font-size="14" font-weight="600" letter-spacing="0.12em">CUEDECK</text>
 </svg>
 `,
 		html.EscapeString(title),
@@ -214,10 +211,8 @@ func GenerateFallbackCoverSVG(in FallbackCoverInput) ([]byte, string) {
 		pillSVG,
 		titleSVG.String(),
 		p.Border,
-		p.Accent, p.Accent,
-		p.Ink, html.EscapeString(initials),
-		p.Ink, html.EscapeString(truncateRunes(subtitle, 46)),
-		p.Muted, html.EscapeString(domain),
+		p.Accent,
+		p.Muted, html.EscapeString(truncateRunes(footerLeft, 58)),
 		p.Muted,
 	)
 
@@ -238,7 +233,6 @@ func synthesizeSwatch(bgStartHex, bgEndHex, accentHex string) image.Image {
 			r := lerpU8(c1.R, c2.R, t)
 			g := lerpU8(c1.G, c2.G, t)
 			b := lerpU8(c1.B, c2.B, t)
-			// Blend a subtle glow in the upper-right quadrant.
 			dx := float64(x) - float64(w)*0.8
 			dy := float64(y) - float64(h)*0.25
 			dist := (dx*dx + dy*dy) / 32.0
@@ -324,24 +318,6 @@ func truncateRunes(s string, max int) string {
 		return "…"
 	}
 	return strings.TrimSpace(string(r[:max-1])) + "…"
-}
-
-func authorInitials(name string) string {
-	parts := strings.FieldsFunc(name, func(r rune) bool {
-		return unicode.IsSpace(r) || r == '-' || r == '_' || r == '.'
-	})
-	if len(parts) == 0 {
-		return "CD"
-	}
-	first := []rune(parts[0])
-	if len(parts) == 1 {
-		if len(first) >= 2 {
-			return strings.ToUpper(string(first[:2]))
-		}
-		return strings.ToUpper(string(first[:1]))
-	}
-	last := []rune(parts[len(parts)-1])
-	return strings.ToUpper(string([]rune{first[0], last[0]}))
 }
 
 func domainFromURL(raw string) string {

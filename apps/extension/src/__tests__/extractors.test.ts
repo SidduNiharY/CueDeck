@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildFallbackCapture,
-  extractBlogArticle,
+  extractBlogOrWebLink,
   extractCurrentPage,
   extractLinkedInPost,
   extractXPost,
   extractYouTubeVideo,
   extractYouTubeVideoId,
 } from '@/src/extractors';
+import { buildCreateItemDto } from '@/src/lib/api';
 import { parseDurationToSeconds, stripTrackingParams } from '@/src/lib/dom-utils';
 
 function makeDoc(html: string): Document {
@@ -16,12 +17,11 @@ function makeDoc(html: string): Document {
 }
 
 describe('DOM utility helpers', () => {
-  it('parses clock, ISO-8601, and YouTube compound durations', () => {
+  it('parses clock and ISO-8601 durations', () => {
     expect(parseDurationToSeconds('14:32')).toBe(872);
     expect(parseDurationToSeconds('1:04:10')).toBe(3850);
     expect(parseDurationToSeconds('PT42M18S')).toBe(2538);
     expect(parseDurationToSeconds('PT1H2M3S')).toBe(3723);
-    expect(parseDurationToSeconds('2m15s')).toBe(135);
     expect(parseDurationToSeconds('305')).toBe(305);
     expect(parseDurationToSeconds('')).toBeUndefined();
   });
@@ -34,13 +34,10 @@ describe('DOM utility helpers', () => {
   });
 });
 
-describe('LinkedIn extractor', () => {
-  it('extracts logged-in post text, author metadata, canonical URN URL, and all carousel images', () => {
+describe('LinkedIn extractor (v2 lightweight preview + excerpt backup)', () => {
+  it('extracts title, author, canonical URN URL, first cover image, and plain-text excerpt backup', () => {
     const doc = makeDoc(`
       <html>
-        <head>
-          <meta property="og:title" content="Elena Vance on LinkedIn" />
-        </head>
         <body>
           <main>
             <div class="feed-shared-update-v2" data-urn="urn:li:activity:729000111222333">
@@ -57,14 +54,10 @@ describe('LinkedIn extractor', () => {
 
                 Here are the 3 changes that mattered most… see more
               </div>
-              <div class="feed-shared-carousel">
-                <img class="update-components-image__image" src="https://media.licdn.com/dms/image/slide1.jpg" width="1080" height="1080" />
-                <img class="update-components-image__image" src="https://media.licdn.com/dms/image/slide2.jpg" width="1080" height="1080" />
-                <img class="update-components-image__image" src="https://media.licdn.com/dms/image/slide3.jpg" width="1080" height="1080" />
-                <img class="update-components-image__image" src="https://media.licdn.com/dms/image/slide2.jpg" width="1080" height="1080" />
+              <div class="feed-shared-image">
                 <img class="update-components-image__image" src="https://media.licdn.com/avatar/elena.jpg" width="48" height="48" />
+                <img class="update-components-image__image" src="https://media.licdn.com/dms/image/cover1.jpg" width="1080" height="1080" />
               </div>
-              <span class="document-s-carousel__page-count">1 / 6</span>
               <time datetime="2026-12-20T14:30:00Z">2w</time>
             </div>
           </main>
@@ -78,28 +71,23 @@ describe('LinkedIn extractor', () => {
     );
 
     expect(result.sourceType).toBe('linkedin');
+    expect(result.section).toBe('linkedin');
+    expect(result.domain).toBe('linkedin.com');
     expect(result.canonicalUrl).toBe(
       'https://www.linkedin.com/feed/update/urn:li:activity:729000111222333/',
     );
     expect(result.authorName).toBe('Elena Vance');
     expect(result.authorHandle).toBe('@elena-vance');
-    expect(result.authorAvatarUrl).toBe('https://media.licdn.com/avatar/elena.jpg');
-    expect(result.rawText).toContain('We cut RabbitMQ consumer tail latency by 64%');
-    expect(result.rawText).not.toMatch(/see more$/i);
-    expect(result.mediaUrls).toEqual([
-      'https://media.licdn.com/dms/image/slide1.jpg',
-      'https://media.licdn.com/dms/image/slide2.jpg',
-      'https://media.licdn.com/dms/image/slide3.jpg',
-    ]);
-    expect(result.coverUrl).toBe('https://media.licdn.com/dms/image/slide1.jpg');
-    expect(result.slideCount).toBe(6);
-    expect(result.domSnapshotCaptured).toBe(true);
+    expect(result.coverUrl).toBe('https://media.licdn.com/dms/image/cover1.jpg');
+    expect(result.savedExcerpt).toContain('We cut RabbitMQ consumer tail latency by 64%');
+    expect(result.savedExcerpt).not.toMatch(/see more$/i);
+    expect(result.excerptBackupCaptured).toBe(true);
     expect(result.publishedAt).toBe('2026-12-20T14:30:00.000Z');
   });
 });
 
-describe('X (Twitter) extractor', () => {
-  it('unrolls self-thread tweets, ignores third-party replies, and preserves upgraded media URLs', () => {
+describe('X extractor (v2 lightweight preview + excerpt backup)', () => {
+  it('extracts focal tweet preview, handle, avatar, upgraded cover URL, and plain-text excerpt', () => {
     const doc = makeDoc(`
       <html>
         <body>
@@ -112,26 +100,10 @@ describe('X (Twitter) extractor', () => {
               <img src="https://pbs.twimg.com/profile_images/123/avatar.jpg" />
             </div>
             <a href="/arivera_dev/status/18723491823"><time datetime="2026-12-28T10:00:00Z">Dec 28</time></a>
-            <div data-testid="tweetText">A short thread on building offline-first sync queues.</div>
+            <div data-testid="tweetText">Coalesce high-frequency updates by entity key so offline retries stay cheap.</div>
             <div data-testid="tweetPhoto">
               <img src="https://pbs.twimg.com/media/AbCdEf123.jpg" />
             </div>
-          </article>
-
-          <article data-testid="tweet">
-            <div data-testid="User-Name">
-              <span>Alex Rivera</span>
-              <span>@arivera_dev</span>
-            </div>
-            <div data-testid="tweetText">Coalesce high-frequency playback updates by entity key so retries stay cheap.</div>
-          </article>
-
-          <article data-testid="tweet">
-            <div data-testid="User-Name">
-              <span>Random Reader</span>
-              <span>@someone_else</span>
-            </div>
-            <div data-testid="tweetText">Great post! Thanks for sharing.</div>
           </article>
         </body>
       </html>
@@ -143,21 +115,18 @@ describe('X (Twitter) extractor', () => {
     );
 
     expect(result.sourceType).toBe('x');
+    expect(result.section).toBe('x');
+    expect(result.domain).toBe('x.com');
     expect(result.canonicalUrl).toBe('https://x.com/arivera_dev/status/18723491823');
     expect(result.authorName).toBe('Alex Rivera');
     expect(result.authorHandle).toBe('@arivera_dev');
-    expect(result.authorAvatarUrl).toBe('https://pbs.twimg.com/profile_images/123/avatar.jpg');
-    expect(result.threadCount).toBe(2);
-    expect(result.rawText).toContain('1/2 A short thread on building offline-first sync queues.');
-    expect(result.rawText).toContain('2/2 Coalesce high-frequency playback updates');
-    expect(result.rawText).not.toContain('Great post!');
-    expect(result.mediaUrls).toEqual(['https://pbs.twimg.com/media/AbCdEf123.jpg?name=large']);
     expect(result.coverUrl).toBe('https://pbs.twimg.com/media/AbCdEf123.jpg?name=large');
-    expect(result.domSnapshotCaptured).toBe(true);
+    expect(result.savedExcerpt).toContain('Coalesce high-frequency updates');
+    expect(result.excerptBackupCaptured).toBe(true);
   });
 });
 
-describe('YouTube & Shorts extractor', () => {
+describe('YouTube & Shorts extractor (v2 — no resume timestamp or transcripts)', () => {
   it('parses standard watch URLs, shorts URLs, and youtu.be links', () => {
     expect(extractYouTubeVideoId('https://www.youtube.com/watch?v=dQw4w9WgXcQ')).toEqual({
       videoId: 'dQw4w9WgXcQ',
@@ -173,12 +142,11 @@ describe('YouTube & Shorts extractor', () => {
     });
   });
 
-  it('extracts title, channel, HD thumbnail, duration, and active playback timestamp', () => {
+  it('extracts title, channel, HD thumbnail, duration, and canonical URL without ?t=', () => {
     const doc = makeDoc(`
       <html>
         <head>
           <meta itemprop="duration" content="PT42M18S" />
-          <meta itemprop="datePublished" content="2026-11-05" />
           <meta property="og:description" content="Deep dive into durable queues and compaction." />
         </head>
         <body>
@@ -188,34 +156,27 @@ describe('YouTube & Shorts extractor', () => {
               <a href="https://www.youtube.com/@systemsatscale">Systems at Scale</a>
             </div>
           </ytd-watch-metadata>
-          <div class="ytp-time-current">14:32</div>
-          <div class="ytp-time-duration">42:18</div>
-          <div id="owner">
-            <div id="avatar">
-              <img src="https://yt3.ggpht.com/channel-avatar.jpg" />
-            </div>
-          </div>
         </body>
       </html>
     `);
 
     const result = extractYouTubeVideo(
       doc,
-      'https://www.youtube.com/watch?v=abc123XYZ89&feature=share',
+      'https://www.youtube.com/watch?v=abc123XYZ89&t=872&feature=share',
     );
 
     expect(result.sourceType).toBe('youtube');
+    expect(result.section).toBe('videos');
+    expect(result.canonicalUrl).toBe('https://www.youtube.com/watch?v=abc123XYZ89');
     expect(result.title).toBe('Designing Distributed Streaming Systems');
     expect(result.authorName).toBe('Systems at Scale');
     expect(result.authorHandle).toBe('@systemsatscale');
     expect(result.coverUrl).toBe('https://i.ytimg.com/vi/abc123XYZ89/maxresdefault.jpg');
     expect(result.durationSeconds).toBe(2538);
-    expect(result.currentTimestampSeconds).toBe(872);
-    expect(result.canonicalUrl).toBe('https://www.youtube.com/watch?v=abc123XYZ89&t=872');
-    expect(result.domSnapshotCaptured).toBe(true);
+    expect(result.savedExcerpt).toContain('Deep dive into durable queues');
   });
 
-  it('detects YouTube Shorts cleanly', () => {
+  it('detects YouTube Shorts cleanly into videos section', () => {
     const doc = makeDoc(`
       <html>
         <head><meta property="og:title" content="60-second B-Tree visualization" /></head>
@@ -227,13 +188,14 @@ describe('YouTube & Shorts extractor', () => {
       'https://www.youtube.com/shorts/short999XYZ',
     );
     expect(result.sourceType).toBe('youtube_short');
+    expect(result.section).toBe('videos');
     expect(result.canonicalUrl).toBe('https://www.youtube.com/shorts/short999XYZ');
     expect(result.durationSeconds).toBe(58);
   });
 });
 
-describe('Blog / Article extractor', () => {
-  it('extracts og:image, author, excerpt, and clean DOM rawHtml without scripts/nav/ads', () => {
+describe('Blog & Other Links extractor (v2)', () => {
+  it('classifies engineering blogs into blogs section with read time and excerpt backup', () => {
     const doc = makeDoc(`
       <html>
         <head>
@@ -241,80 +203,95 @@ describe('Blog / Article extractor', () => {
           <meta property="og:title" content="Understanding Postgres MVCC Internals" />
           <meta property="og:image" content="/images/mvcc-cover.webp" />
           <meta property="og:description" content="A visual guide to tuple visibility and VACUUM." />
-          <meta property="article:published_time" content="2026-10-12T08:00:00Z" />
           <script type="application/ld+json">
             {"@type":"Article","author":{"name":"Jordan Blake"}}
           </script>
         </head>
         <body>
-          <nav>Home · Docs · Pricing</nav>
           <article>
-            <h1>Understanding Postgres MVCC Internals</h1>
-            <script>alert('xss')</script>
-            <div class="advertisement">Buy now!</div>
-            <p onclick="track()">Multi-version concurrency control allows readers to never block writers, and writers to never block readers. Every row version stores transaction IDs xmin and xmax so snapshots stay consistent under high load.</p>
-            <p>Understanding vacuum freezes and wraparound prevention is critical for operating large production clusters reliably over years of traffic growth.</p>
-            <img src="https://blog.example.com/images/tuple-diagram.png" alt="Tuple diagram" />
-            <footer>Subscribe to newsletter</footer>
+            <p>Multi-version concurrency control allows readers to never block writers.</p>
           </article>
         </body>
       </html>
     `);
 
-    const result = extractBlogArticle(
+    const result = extractBlogOrWebLink(
       doc,
       'https://blog.example.com/postgres-mvcc',
     );
 
     expect(result.sourceType).toBe('blog');
+    expect(result.section).toBe('blogs');
+    expect(result.domain).toBe('blog.example.com');
     expect(result.canonicalUrl).toBe('https://blog.example.com/postgres-mvcc');
-    expect(result.title).toBe('Understanding Postgres MVCC Internals');
     expect(result.authorName).toBe('Jordan Blake');
     expect(result.coverUrl).toBe('https://blog.example.com/images/mvcc-cover.webp');
-    expect(result.previewExcerpt).toBe('A visual guide to tuple visibility and VACUUM.');
-    expect(result.rawHtml).toContain('Multi-version concurrency control');
-    expect(result.rawHtml).not.toContain('<script');
-    expect(result.rawHtml).not.toContain('advertisement');
-    expect(result.rawHtml).not.toContain('onclick=');
-    expect(result.rawHtml).not.toContain('<footer');
-    expect(result.publishedAt).toBe('2026-10-12T08:00:00.000Z');
+    expect(result.savedExcerpt).toBe('A visual guide to tuple visibility and VACUUM.');
     expect(result.readTimeSeconds).toBeGreaterThanOrEqual(30);
-    expect(result.domSnapshotCaptured).toBe(true);
+    expect(result.excerptBackupCaptured).toBe(true);
+  });
+
+  it('classifies generic tools/repos into other section without fake read time', () => {
+    const doc = makeDoc(`
+      <html>
+        <head>
+          <meta property="og:title" content="vercel/turbo — Incremental bundler" />
+          <meta property="og:description" content="Build system optimized for JS/TS monorepos." />
+        </head>
+        <body><h1>Turborepo</h1></body>
+      </html>
+    `);
+
+    const result = extractBlogOrWebLink(doc, 'https://github.com/vercel/turbo');
+    expect(result.sourceType).toBe('other');
+    expect(result.section).toBe('other');
+    expect(result.domain).toBe('github.com');
+    expect(result.readTimeSeconds).toBeUndefined();
+    expect(result.savedExcerpt).toContain('Build system optimized');
   });
 });
 
-describe('Extractor router & fallback', () => {
-  it('routes URLs to the matching platform extractor', () => {
-    const ytDoc = makeDoc('<title>Queue Talk - YouTube</title>');
+describe('Router, DTO builder & fallback (v2)', () => {
+  it('routes all 6 CueDeck v2 source types cleanly', () => {
     expect(
-      extractCurrentPage(ytDoc, 'https://www.youtube.com/watch?v=12345678901').sourceType,
+      extractCurrentPage(makeDoc('<title>Talk</title>'), 'https://www.youtube.com/watch?v=12345678901').sourceType,
     ).toBe('youtube');
-
-    const xDoc = makeDoc('<title>Thread on X</title>');
     expect(
-      extractCurrentPage(xDoc, 'https://x.com/user/status/999').sourceType,
+      extractCurrentPage(makeDoc('<title>Short</title>'), 'https://www.youtube.com/shorts/12345678901').sourceType,
+    ).toBe('youtube_short');
+    expect(
+      extractCurrentPage(makeDoc('<title>Post</title>'), 'https://x.com/user/status/999').sourceType,
     ).toBe('x');
-
-    const liDoc = makeDoc('<title>LinkedIn Post</title>');
     expect(
-      extractCurrentPage(liDoc, 'https://www.linkedin.com/posts/demo-123').sourceType,
+      extractCurrentPage(makeDoc('<title>LI</title>'), 'https://www.linkedin.com/posts/demo-123').sourceType,
     ).toBe('linkedin');
-
-    const blogDoc = makeDoc('<title>Systems Essay</title>');
     expect(
-      extractCurrentPage(blogDoc, 'https://martinfowler.com/articles/demo.html').sourceType,
+      extractCurrentPage(makeDoc('<title>Essay</title>'), 'https://martinfowler.com/articles/demo.html').sourceType,
     ).toBe('blog');
+    expect(
+      extractCurrentPage(makeDoc('<title>Tool</title>'), 'https://linear.app/features').sourceType,
+    ).toBe('other');
   });
 
-  it('builds safe fallback captures when content scripts cannot execute', () => {
-    const fallback = buildFallbackCapture(
-      'https://www.youtube.com/shorts/xyz12345',
-      'Quick Short',
-      'Selected snippet',
+  it('builds valid v2 CreateItemDto payloads for Idea saves', () => {
+    const capture = buildFallbackCapture(
+      'https://github.com/vercel/turbo',
+      'Turborepo',
+      'Fast task runner for monorepos',
     );
-    expect(fallback.sourceType).toBe('youtube_short');
-    expect(fallback.title).toBe('Quick Short');
-    expect(fallback.selectedText).toBe('Selected snippet');
-    expect(fallback.domSnapshotCaptured).toBe(false);
+    const dto = buildCreateItemDto(capture, {
+      isIdea: true,
+      ideaPriority: 'high',
+      ideaNotes: 'Build a visual cache inspector',
+      tagNames: ['dx', 'ci'],
+    });
+
+    expect(dto.sourceType).toBe('other');
+    expect(dto.isIdea).toBe(true);
+    expect(dto.ideaStatus).toBe('saved');
+    expect(dto.ideaPriority).toBe('high');
+    expect(dto.ideaNotes).toBe('Build a visual cache inspector');
+    expect(dto.savedExcerpt).toBe('Fast task runner for monorepos');
+    expect(dto.tagNames).toEqual(['dx', 'ci']);
   });
 });

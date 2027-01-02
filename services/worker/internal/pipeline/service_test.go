@@ -40,9 +40,6 @@ func (f *fakeStore) MarkFailed(_ context.Context, _ string, msg string) error {
 	f.failedMsg = msg
 	return nil
 }
-func (f *fakeStore) GetHighlightsByItem(context.Context, string) ([]model.Highlight, error) {
-	return nil, nil
-}
 func (f *fakeStore) InsertSyncEvent(_ context.Context, _, _, _, action string, _ map[string]any) error {
 	f.syncEvents = append(f.syncEvents, action)
 	return nil
@@ -57,7 +54,7 @@ func (f *fakeObject) PutObject(_ context.Context, key string, _ []byte, _ string
 	return nil
 }
 
-type fakeSearch struct{ mediaIndexed, transcriptIndexed int }
+type fakeSearch struct{ mediaIndexed int }
 
 func (f *fakeSearch) Ping(context.Context) error          { return nil }
 func (f *fakeSearch) EnsureIndexes(context.Context) error { return nil }
@@ -65,13 +62,7 @@ func (f *fakeSearch) IndexMediaItem(context.Context, *model.MediaItem) error {
 	f.mediaIndexed++
 	return nil
 }
-func (f *fakeSearch) IndexTranscript(context.Context, *model.MediaItem) error {
-	f.transcriptIndexed++
-	return nil
-}
-func (f *fakeSearch) IndexHighlights(context.Context, *model.MediaItem, []model.Highlight) error {
-	return nil
-}
+func (f *fakeSearch) DeleteMediaItem(context.Context, string) error { return nil }
 
 type fakeEvents struct{ published, failed int }
 
@@ -113,18 +104,19 @@ func (f *fakeMediaProc) DownloadAndProcess(context.Context, string) (*media.Proc
 	}, nil
 }
 
-func TestPipelineMetadataCoverSearchFlow(t *testing.T) {
+func TestPipelineV2MetadataCoverSearchAndFailureFlow(t *testing.T) {
 	dur := 300
 	store := &fakeStore{
 		item: &model.MediaItem{
 			ID:              "i-1",
 			UserID:          "u-1",
 			SourceType:      model.SourceYouTube,
+			Domain:          "youtube.com",
 			Title:           "Go Workers",
 			CanonicalURL:    "https://www.youtube.com/watch?v=abcdefghijk",
+			SavedExcerpt:    "Fast link preview pipeline.",
 			DurationSeconds: &dur,
 			IngestStatus:    model.IngestReady,
-			Transcript:      []model.TranscriptSegment{{StartSec: 0, EndSec: 5, Text: "Hello"}},
 		},
 	}
 	obj := &fakeObject{}
@@ -134,10 +126,10 @@ func TestPipelineMetadataCoverSearchFlow(t *testing.T) {
 	ext := &fakeExtractor{res: &extractors.Result{
 		SourceType:      model.SourceYouTube,
 		CanonicalURL:    "https://www.youtube.com/watch?v=abcdefghijk",
+		Domain:          "youtube.com",
 		Title:           "Go Workers",
+		SavedExcerpt:    "Fast link preview pipeline.",
 		DurationSeconds: &dur,
-		Partial:         true,
-		PartialReason:   "transcripts disabled",
 	}}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	svc := NewService(store, obj, srch, ev, pub, ext, &fakeMediaProc{err: errors.New("404")}, telemetry.NewMetrics(), noop.NewTracerProvider().Tracer("test"), logger)
@@ -147,8 +139,8 @@ func TestPipelineMetadataCoverSearchFlow(t *testing.T) {
 	if err := svc.Handle(context.Background(), queue.QueueMetadata, job); err != nil {
 		t.Fatalf("metadata failed: %v", err)
 	}
-	if store.lastMeta == nil || store.lastMeta.IngestStatus != model.IngestPartial {
-		t.Fatalf("expected partial status persisted, got %+v", store.lastMeta)
+	if store.lastMeta == nil || store.lastMeta.IngestStatus != model.IngestReady || store.lastMeta.Domain != "youtube.com" {
+		t.Fatalf("unexpected metadata persisted: %+v", store.lastMeta)
 	}
 	if len(pub.routed) != 2 || pub.routed[0] != queue.QueueCover || pub.routed[1] != queue.QueueSearch {
 		t.Fatalf("expected cover + search enqueued, got %+v", pub.routed)
@@ -158,7 +150,7 @@ func TestPipelineMetadataCoverSearchFlow(t *testing.T) {
 		t.Fatalf("cover failed: %v", err)
 	}
 	if store.lastCover == nil || store.lastCover.CoverImageKey != "covers/u-1/i-1_fallback.svg" {
-		t.Fatalf("expected deterministic SVG fallback cover, got %+v", store.lastCover)
+		t.Fatalf("expected minimal SVG fallback cover, got %+v", store.lastCover)
 	}
 	if ev.published != 1 || len(store.syncEvents) != 1 || store.syncEvents[0] != "enriched" {
 		t.Fatalf("expected item.enriched event + sync_events row, got events=%d sync=%+v", ev.published, store.syncEvents)
@@ -167,8 +159,8 @@ func TestPipelineMetadataCoverSearchFlow(t *testing.T) {
 	if err := svc.Handle(context.Background(), queue.QueueSearch, job); err != nil {
 		t.Fatalf("search failed: %v", err)
 	}
-	if srch.mediaIndexed != 1 || srch.transcriptIndexed != 1 {
-		t.Fatalf("expected both media_items and transcripts indexed, got %+v", srch)
+	if srch.mediaIndexed != 1 {
+		t.Fatalf("expected media_items indexed once, got %d", srch.mediaIndexed)
 	}
 
 	svc.RecordPermanentFailure(context.Background(), queue.QueueMetadata, job, errors.New("boom"))

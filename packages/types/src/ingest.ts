@@ -20,12 +20,11 @@ export const IngestJobPayloadSchema = z.object({
   url: z.string().url(),
   sourceType: z.enum(SOURCE_TYPES),
   coverUrl: z.string().url().optional(),
-  rawHtml: z.string().optional(),
+  savedExcerpt: z.string().optional(),
   rawText: z.string().optional(),
   title: z.string().optional(),
   authorName: z.string().optional(),
   authorHandle: z.string().optional(),
-  mediaUrls: z.array(z.string().url()).optional(),
   attempt: z.number().int().nonnegative().default(0),
 });
 export type IngestJobPayload = z.infer<typeof IngestJobPayloadSchema>;

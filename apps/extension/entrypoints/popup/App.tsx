@@ -1,11 +1,20 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { generateCssVariables, type ThemeMode } from '@cuedeck/ui-tokens';
+import {
+  IDEA_PRIORITIES,
+  type IdeaPriority,
+} from '@cuedeck/types';
+import {
+  generateCssVariables,
+  getIdeaPriorityToken,
+  type ThemeMode,
+} from '@cuedeck/ui-tokens';
 import { buildFallbackCapture } from '@/src/extractors';
 import {
   fetchCollections,
   formatClock,
   formatReadTime,
   getQueueStatus,
+  getSectionDisplayLabel,
 } from '@/src/lib/api';
 import { DEMO_CAPTURE_FALLBACK, DEMO_COLLECTIONS, DEMO_RECENT_SAVES } from '@/src/lib/demo';
 import { loadRecentSaves, loadSettings, saveSettings } from '@/src/lib/storage';
@@ -41,20 +50,15 @@ function resolveTheme(pref: ExtensionSettings['theme']): ThemeMode {
   return 'light';
 }
 
-function getHostname(rawUrl: string): string {
-  try {
-    return new URL(rawUrl).hostname.replace(/^www\./, '');
-  } catch {
-    return '';
-  }
-}
-
 export function App() {
   const [settings, setSettings] = useState<ExtensionSettings>(DEFAULT_EXTENSION_SETTINGS);
   const [resolvedTheme, setResolvedTheme] = useState<ThemeMode>('light');
   const [capture, setCapture] = useState<CapturedPageData>(DEMO_CAPTURE_FALLBACK);
   const [title, setTitle] = useState(DEMO_CAPTURE_FALLBACK.title);
-  const [captureSnapshot, setCaptureSnapshot] = useState(true);
+  const [saveExcerptBackup, setSaveExcerptBackup] = useState(true);
+  const [isIdea, setIsIdea] = useState(false);
+  const [ideaPriority, setIdeaPriority] = useState<IdeaPriority>('medium');
+  const [ideaNotes, setIdeaNotes] = useState('');
   const [collections, setCollections] = useState<ExtensionCollectionOption[]>(DEMO_COLLECTIONS);
   const [selectedCollectionIds, setSelectedCollectionIds] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState('');
@@ -68,7 +72,6 @@ export function App() {
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
-  // Sync @cuedeck/ui-tokens variables & Quiet Studio data-theme onto document root
   useEffect(() => {
     const mode = resolveTheme(settings.theme);
     setResolvedTheme(mode);
@@ -79,7 +82,6 @@ export function App() {
     }
   }, [settings.theme]);
 
-  // Hydrate settings, recent saves, queue status, and active tab DOM capture
   useEffect(() => {
     let active = true;
 
@@ -92,7 +94,7 @@ export function App() {
       if (!active) return;
 
       setSettings(loadedSettings);
-      setCaptureSnapshot(loadedSettings.autoCaptureDom);
+      setSaveExcerptBackup(loadedSettings.autoSaveExcerpt);
       setQueueStatus(loadedQueue);
       setRecentSaves(
         loadedRecent.length > 0
@@ -106,7 +108,6 @@ export function App() {
         if (active && cols.length > 0) setCollections(cols);
       });
 
-      // Ask active browser tab for DOM snapshot
       if (typeof chrome !== 'undefined' && chrome.tabs?.query) {
         try {
           const [tab] = await chrome.tabs.query({
@@ -123,12 +124,12 @@ export function App() {
                 setCapture(res.capture);
                 setTitle(res.capture.title);
                 if (res.capture.selectedText) {
-                  setTags((prev) => (prev.includes('highlight') ? prev : [...prev, 'highlight']));
+                  setIdeaNotes(res.capture.selectedText.slice(0, 280));
                 }
                 return;
               }
             } catch {
-              // Tab may not have content script injected yet
+              // Content script not injected yet on already-open tab
             }
             if (active && /^https?:/i.test(tab.url)) {
               const fallback = buildFallbackCapture(tab.url, tab.title);
@@ -152,23 +153,14 @@ export function App() {
     if (capture.sourceType === 'youtube' || capture.sourceType === 'youtube_short') {
       return formatClock(capture.durationSeconds);
     }
-    if (capture.slideCount && capture.slideCount > 1) {
-      return `1/${capture.slideCount} slides`;
+    if (capture.sourceType === 'blog') {
+      return formatReadTime(capture.readTimeSeconds);
     }
-    if (capture.threadCount && capture.threadCount > 1) {
-      return `Thread · ${capture.threadCount}`;
-    }
-    return formatReadTime(capture.readTimeSeconds);
+    return null;
   }, [capture]);
 
-  const resumeBadge = formatClock(capture.currentTimestampSeconds);
-  const hostLabel = getHostname(capture.canonicalUrl || capture.url);
-
+  const targetSectionLabel = getSectionDisplayLabel(isIdea ? 'ideas' : capture.section);
   const isLiveMode = Boolean(settings.authToken.trim());
-  const snapshotRecommended =
-    capture.sourceType === 'linkedin' ||
-    capture.sourceType === 'x' ||
-    capture.domSnapshotCaptured;
 
   function toggleTheme() {
     const next: ThemeMode = resolvedTheme === 'dark' ? 'light' : 'dark';
@@ -197,7 +189,6 @@ export function App() {
 
   async function handleSave() {
     if (saveState === 'saving') return;
-    // Instant tactile optimistic state (<150ms)
     setSaveState('saving');
     setSaveMessage(null);
 
@@ -205,9 +196,12 @@ export function App() {
       type: 'CUEDECK_QUICK_SAVE' as const,
       capture,
       titleOverride: title.trim() || capture.title,
+      isIdea,
+      ideaPriority,
+      ideaNotes: ideaNotes.trim(),
       collectionIds: selectedCollectionIds,
       tagNames: tags,
-      captureSnapshot,
+      saveExcerptBackup,
     };
 
     try {
@@ -215,7 +209,6 @@ export function App() {
       if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
         result = (await chrome.runtime.sendMessage(payload)) as SaveResultPayload;
       } else {
-        // Standalone popup preview fallback
         result = {
           ok: true,
           status: isLiveMode ? 'saved' : 'demo',
@@ -224,15 +217,18 @@ export function App() {
           entry: {
             id: `preview_${Date.now()}`,
             url: capture.canonicalUrl,
+            domain: capture.domain,
             title: payload.titleOverride,
             sourceType: capture.sourceType,
+            section: isIdea ? 'ideas' : capture.section,
             coverUrl: capture.coverUrl,
             authorName: capture.authorName,
             authorHandle: capture.authorHandle,
             savedAt: new Date().toISOString(),
             status: isLiveMode ? 'saved' : 'demo',
-            domSnapshotCaptured: captureSnapshot && capture.domSnapshotCaptured,
-            currentTimestampSeconds: capture.currentTimestampSeconds,
+            isIdea,
+            ideaPriority: isIdea ? ideaPriority : undefined,
+            excerptBackupCaptured: saveExcerptBackup && capture.excerptBackupCaptured,
           },
         };
       }
@@ -253,7 +249,15 @@ export function App() {
         setSaveMessage('Saved to offline queue');
       } else {
         setSaveState('saved');
-        setSaveMessage(result.status === 'demo' ? 'Saved (Demo)' : 'Saved to CueDeck');
+        setSaveMessage(
+          isIdea
+            ? result.status === 'demo'
+              ? 'Saved Idea (Demo)'
+              : 'Saved to Ideas'
+            : result.status === 'demo'
+              ? `Saved to ${targetSectionLabel} (Demo)`
+              : `Saved to ${targetSectionLabel}`,
+        );
       }
     } catch (err) {
       setSaveState('error');
@@ -264,7 +268,7 @@ export function App() {
   async function handleSaveSettings(partial: Partial<ExtensionSettings>) {
     const updated = await saveSettings(partial);
     setSettings(updated);
-    setCaptureSnapshot(updated.autoCaptureDom);
+    setSaveExcerptBackup(updated.autoSaveExcerpt);
     const cols = await fetchCollections(updated);
     if (cols.length > 0) setCollections(cols);
   }
@@ -283,8 +287,9 @@ export function App() {
     return `Synced ${res.succeeded ?? 0}, ${res.remaining ?? 0} remaining`;
   }
 
-  function openWebApp() {
-    const target = settings.webAppUrl || 'http://localhost:3000';
+  function openWebApp(section?: RecentSaveEntry['section']) {
+    const base = (settings.webAppUrl || 'http://localhost:3000').replace(/\/+$/, '');
+    const target = section ? `${base}/?section=${section}` : base;
     if (typeof chrome !== 'undefined' && chrome.tabs?.create) {
       void chrome.tabs.create({ url: target });
     } else {
@@ -341,8 +346,8 @@ export function App() {
 
       {/* Body */}
       <main className="popup-body">
-        {/* Live Preview Card */}
-        <section className="preview-card" aria-label="Detected page preview">
+        {/* Minimal Preview Card */}
+        <section className="preview-card" aria-label="Detected link preview">
           <div className="cover-stage">
             {capture.coverUrl ? (
               <img
@@ -353,13 +358,11 @@ export function App() {
               />
             ) : (
               <div className="typographic-cover">
-                <div className="typographic-quote">
-                  {capture.previewExcerpt || capture.title}
-                </div>
+                <div className="typographic-quote">{capture.title}</div>
                 <div className="typographic-meta">
-                  <span>{capture.authorHandle || hostLabel}</span>
+                  <span>{capture.domain}</span>
                   <span style={{ fontFamily: 'var(--font-mono)' }}>
-                    {metaBadge || 'SNAPSHOT'}
+                    {metaBadge || capture.section.toUpperCase()}
                   </span>
                 </div>
               </div>
@@ -370,11 +373,11 @@ export function App() {
               {metaBadge && <span className="mono-pill">{metaBadge}</span>}
             </div>
 
-            {resumeBadge && (
-              <div className="cover-overlay-bottom">
-                <span className="mono-pill accent">Resume {resumeBadge}</span>
-              </div>
-            )}
+            <div className="cover-overlay-bottom">
+              <span className={`mono-pill ${isIdea ? 'accent' : ''}`}>
+                → {targetSectionLabel}
+              </span>
+            </div>
           </div>
 
           <div className="preview-content">
@@ -386,61 +389,118 @@ export function App() {
                 setTitle(e.target.value);
                 if (saveState !== 'idle') setSaveState('idle');
               }}
-              aria-label="Item title"
+              aria-label="Link title"
             />
             <div className="author-row">
               <div className="author-left">
                 <span className="author-name">
-                  {capture.authorName || capture.authorHandle || 'Captured Page'}
+                  {capture.authorName || capture.authorHandle || capture.domain}
                 </span>
               </div>
-              <span className="host-label">{hostLabel}</span>
+              <span className="host-label">{capture.domain}</span>
             </div>
           </div>
         </section>
 
-        {/* DOM Snapshot Indicator */}
-        {snapshotRecommended && (
+        {/* Save as Idea to Build toggle */}
+        <div className={`idea-card ${isIdea ? 'active' : ''}`}>
+          <div className="idea-card-header">
+            <div className="snapshot-text">
+              <span className="snapshot-title">Save as Idea to Build</span>
+              <span className="snapshot-sub">
+                {isIdea
+                  ? 'Tracks status, priority, notes & checklist'
+                  : 'Keep as watch/read-once link (1-click Done & Delete)'}
+              </span>
+            </div>
+            <button
+              type="button"
+              className={`toggle-btn ${isIdea ? 'active' : ''}`}
+              aria-pressed={isIdea}
+              aria-label="Save as Idea to Build"
+              onClick={() => {
+                setIsIdea((v) => !v);
+                if (saveState !== 'idle') setSaveState('idle');
+              }}
+            >
+              <span className="toggle-thumb" />
+            </button>
+          </div>
+
+          {isIdea && (
+            <div className="idea-card-body">
+              <div className="chip-row" role="group" aria-label="Idea priority">
+                {IDEA_PRIORITIES.map((priority) => {
+                  const token = getIdeaPriorityToken(priority, resolvedTheme);
+                  const selected = ideaPriority === priority;
+                  return (
+                    <button
+                      key={priority}
+                      type="button"
+                      className={`chip ${selected ? 'selected' : ''}`}
+                      aria-pressed={selected}
+                      style={
+                        selected
+                          ? {
+                              background: token.bg,
+                              borderColor: token.border,
+                              color: token.text,
+                            }
+                          : undefined
+                      }
+                      onClick={() => setIdeaPriority(priority)}
+                    >
+                      <span
+                        className="chip-dot"
+                        style={{ background: token.dot }}
+                      />
+                      {token.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <textarea
+                className="note-input"
+                rows={2}
+                value={ideaNotes}
+                onChange={(e) => setIdeaNotes(e.target.value)}
+                placeholder="Why I saved this / how I'll build it…"
+                aria-label="Idea note"
+              />
+            </div>
+          )}
+        </div>
+
+        {/* Plain-Text Excerpt Backup Row */}
+        {capture.excerptBackupCaptured && (
           <div className="snapshot-row">
             <div className="snapshot-info">
-              <span className={`snapshot-icon ${captureSnapshot ? '' : 'muted'}`}>
+              <span className={`snapshot-icon ${saveExcerptBackup ? '' : 'muted'}`}>
                 <SnapshotIcon />
               </span>
               <div className="snapshot-text">
-                <span className="snapshot-title">Capture DOM Snapshot</span>
+                <span className="snapshot-title">Save Excerpt Backup</span>
                 <span className="snapshot-sub">
-                  {capture.sourceType === 'linkedin'
-                    ? capture.mediaUrls.length > 0
-                      ? `Post text + ${capture.mediaUrls.length} image${capture.mediaUrls.length === 1 ? '' : 's'} preserved`
-                      : 'Preserves logged-in LinkedIn post text'
-                    : capture.sourceType === 'x'
-                      ? capture.threadCount && capture.threadCount > 1
-                        ? `Unrolls ${capture.threadCount} tweets + media`
-                        : 'Preserves tweet text & media'
-                      : capture.sourceType === 'youtube' || capture.sourceType === 'youtube_short'
-                        ? resumeBadge
-                          ? `Saves metadata + resume at ${resumeBadge}`
-                          : 'Saves HD thumbnail & video metadata'
-                        : 'Offline HTML snapshot for Reader Mode'}
+                  Plain-text safety copy if original post is deleted
                 </span>
               </div>
             </div>
             <button
               type="button"
-              className={`toggle-btn ${captureSnapshot ? 'active' : ''}`}
-              aria-pressed={captureSnapshot}
-              aria-label="Toggle DOM snapshot capture"
-              onClick={() => setCaptureSnapshot((v) => !v)}
+              className={`toggle-btn ${saveExcerptBackup ? 'active' : ''}`}
+              aria-pressed={saveExcerptBackup}
+              aria-label="Toggle excerpt backup"
+              onClick={() => setSaveExcerptBackup((v) => !v)}
             >
               <span className="toggle-thumb" />
             </button>
           </div>
         )}
 
-        {/* Collections */}
+        {/* Projects / Collections */}
         <div className="section-block">
           <div className="section-label">
-            <span>Collections</span>
+            <span>Projects</span>
             {selectedCollectionIds.length > 0 && (
               <span>{selectedCollectionIds.length} selected</span>
             )}
@@ -513,7 +573,7 @@ export function App() {
           {saveState === 'saved' && <CheckIcon size={15} />}
           {saveState === 'idle' && (
             <>
-              Save to CueDeck
+              {isIdea ? 'Save Idea to Build' : `Save to ${targetSectionLabel}`}
               <span className="shortcut-hint">⌥⇧S</span>
             </>
           )}
@@ -523,7 +583,7 @@ export function App() {
           {saveState === 'error' && (saveMessage || 'Retry Save')}
         </button>
 
-        {/* Recent Saves */}
+        {/* Recent Captures */}
         <RecentSaves
           items={recentSaves}
           theme={resolvedTheme}
@@ -534,7 +594,7 @@ export function App() {
       {/* Footer */}
       <footer className="popup-footer">
         <span>{isLiveMode ? 'API connected' : 'Demo preview'}</span>
-        <button type="button" className="footer-link" onClick={openWebApp}>
+        <button type="button" className="footer-link" onClick={() => openWebApp()}>
           Open CueDeck
           <ExternalIcon />
         </button>

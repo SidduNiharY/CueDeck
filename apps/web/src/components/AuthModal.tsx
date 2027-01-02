@@ -60,7 +60,7 @@ export function AuthCard({
         {mode === "login" ? "Welcome back" : "Create your studio"}
       </h2>
       <p className="mt-1.5 text-[13px] text-ink-secondary">
-        Sync queues, covers, transcripts &amp; highlights across Mac, Windows, iOS &amp; Web.
+        Sync saved links, visual covers &amp; Ideas to Build across Mac, Windows, iOS &amp; Web.
       </p>
 
       {/* Instant Demo Workspace Entry */}

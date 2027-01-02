@@ -1,17 +1,17 @@
 # CueDeck
 
-> **Cross-Platform Personal Media Queue, Distraction-Free Reader/Player, Rich Cover Previews & Universal Highlights Engine**
+> **Cross-Platform Visual Link Deck & Idea Implementation Hub**
 > Built for **Web, macOS & Windows Desktop (Tauri v2), iOS & Android (Expo + Native Share Sheets), and Browser Extension (WXT MV3)**.
 
-Save YouTube videos, Shorts, engineering blogs, LinkedIn posts/carousels, and X threads in one tap — consume them calmly across all your devices with permanent WebP cover archiving, searchable YouTube transcripts, time-budget smart queues (`Quick <3m`, `Break 5–10m`, `Deep Dive 20m+`), universal text + video timestamp highlights, and real-time cross-device playback sync.
+Save YouTube videos, Shorts, engineering blogs, LinkedIn posts, X links, and web resources in one tap — organized into dedicated visual sections with permanent archived cover thumbnails, direct native-app redirects (zero platform mimicking), 1-click **Done & Delete** (with 5s Undo), and a lightweight **Ideas to Build** workspace with Markdown notes, checklists, status/priority tracking, repo links, and Markdown/Obsidian/Notion export.
 
 ---
 
 ## Documentation
 
-- **[`PROJECT_PLAN.md`](./PROJECT_PLAN.md)** — Full product vision, architecture, and phased implementation roadmap.
-- **[`DESIGN.md`](./DESIGN.md)** — *Quiet Studio* design system ("Warm Paper" Light & "Obsidian Ink" Dark themes, typography, highlight swatches, motion discipline, cross-platform parity).
-- **[`docs/CONTRACT.md`](./docs/CONTRACT.md)** — Cross-service technical contract (ports, `/api/v1` REST routes, `/ws` + Redis Pub/Sub live sync, RabbitMQ topology & job payloads, PostgreSQL `snake_case` schema, MinIO keys, Meilisearch indexes, Prometheus metrics).
+- **[`PROJECT_PLAN.md`](./PROJECT_PLAN.md)** — Product philosophy, v2 Visual Deck & Ideas architecture, and data model.
+- **[`DESIGN.md`](./DESIGN.md)** — *Quiet Studio* design system ("Warm Paper" Light & "Obsidian Ink" Dark themes, card anatomy, Idea Panel, typography, motion discipline).
+- **[`docs/CONTRACT.md`](./docs/CONTRACT.md)** — Cross-service technical contract (ports, `/api/v1` REST routes, `/ws` + Redis Pub/Sub live sync, RabbitMQ topology & job payloads, PostgreSQL `snake_case` schema, MinIO keys, Meilisearch `media_items` index, Prometheus metrics).
 
 ---
 
@@ -20,23 +20,23 @@ Save YouTube videos, Shorts, engineering blogs, LinkedIn posts/carousels, and X 
 ```text
 CueDeck/
 ├── apps/
-│   ├── web/              # Next.js 15 App Router Web UI (+ static export for Tauri v2)
+│   ├── web/              # Next.js 15 App Router Visual Deck (+ static export for Tauri v2)
 │   ├── desktop/          # Tauri v2 native macOS & Windows app (Cmd/Ctrl+Shift+S, System Tray)
 │   ├── mobile/           # React Native Expo SDK 52 (iOS Share Extension & Android Share Intent)
-│   └── extension/        # WXT MV3 Browser Extension (LinkedIn/X/YouTube/Blog DOM capture)
+│   └── extension/        # WXT MV3 Browser Extension (1-click save + preview/excerpt backup)
 ├── services/
 │   ├── api/              # NestJS Core REST + WebSocket API (Drizzle ORM, Redis, RabbitMQ, Meilisearch)
-│   └── worker/           # Go 1.22+ Async Media, Transcript, WebP Cover & Search Indexing Worker
+│   └── worker/           # Go 1.22+ Async Cover Archiving, Excerpt Backup & Search Indexing Worker
 ├── packages/
-│   ├── types/            # @cuedeck/types — Zod schemas, TS interfaces & domain constants
+│   ├── types/            # @cuedeck/types — v2 Zod schemas, TS interfaces & domain constants
 │   ├── api-client/       # @cuedeck/api-client — Typed REST/WS client & TanStack Query factories
 │   ├── sync/             # @cuedeck/sync — Storage-agnostic offline queue & delta-sync cursor engine
-│   ├── ui-tokens/        # @cuedeck/ui-tokens — Quiet Studio Light/Dark tokens & CSS variables
+│   ├── ui-tokens/        # @cuedeck/ui-tokens — Quiet Studio Light/Dark tokens & Idea status accents
 │   └── config/           # @cuedeck/config — Shared TypeScript & ESLint presets
 ├── infra/
 │   ├── docker/           # 1-command docker-compose.yml + multi-stage production Dockerfiles
 │   ├── k8s/cuedeck/      # Helm chart + KEDA ScaledObject (autoscales Go workers on RabbitMQ depth)
-│   ├── observability/    # Prometheus scrape/alerts, Loki, and 21-panel Grafana pipeline dashboard
+│   ├── observability/    # Prometheus scrape/alerts, Loki, and pre-built Grafana pipeline dashboard
 │   └── scripts/          # Zero-dependency Node 20 burst load test (200 multi-platform saves)
 └── .github/workflows/    # CI/CD (lint/test/Docker+Trivy, Tauri Mac/Win releases, Expo EAS builds)
 ```
@@ -60,7 +60,7 @@ npm run build:packages
 
 ### 2. Start the Local Infrastructure Stack (1-Command Docker Compose)
 
-Spins up **PostgreSQL 16 (`5432`)**, **Redis 7 (`6379`)**, **RabbitMQ 3.13 (`5672` / UI `15672`)**, **MinIO (`9000` / Console `9001`, bucket `cuedeck-media`)**, **Meilisearch (`7700`)**, **Prometheus (`9090`)**, **Grafana (`3001`, `admin`/`cuedeck_admin`)**, and **Loki (`3100`)**:
+Spins up **PostgreSQL 16 (`5432`)**, **Redis 7 (`6379`)**, **RabbitMQ 3.13 (`5672` / UI `15672`)**, **MinIO (`9000` / Console `9001`, bucket `cuedeck-media`)**, **Meilisearch (`7700`, index `media_items`)**, **Prometheus (`9090`)**, **Grafana (`3001`, `admin`/`cuedeck_admin`)**, and **Loki (`3100`)**:
 
 ```bash
 docker compose -f infra/docker/docker-compose.yml up -d
@@ -79,8 +79,8 @@ docker compose -f infra/docker/docker-compose.yml --profile full up -d --build
 ### Web App (`apps/web` — Demo Mode & Live Mode)
 
 `apps/web` automatically probes `http://localhost:4000/healthz`:
-- **Demo Mode (instant, zero backend required):** If the API isn't running, CueDeck seamlessly boots into its curated Demo Studio with 12 realistic items (YouTube talk with chapters + full timestamped transcript, Short, blog with Reader Markdown, 5-slide LinkedIn carousel, unrolled X thread, highlights, and Obsidian export).
-- **Live Mode:** When `services/api` is running on `:4000`, it syncs live over REST + WebSockets (`ws://localhost:4000/ws`).
+- **Local Studio / Demo Mode (instant, zero backend required):** Boots into CueDeck's Quiet Studio Visual Deck with dedicated sections (**Videos**, **Blogs**, **LinkedIn**, **X**, **Other Links**, **Ideas to Build**), direct external redirects, slide-over Idea Panel with checklists & collapsed excerpt backups, 1-click Done & Delete with 5s Undo, and automatic `localStorage` persistence (`cuedeck_v2_state`).
+- **Live Mode:** When `services/api` is running on `:4000`, syncs live over REST (`/api/v1`) and WebSockets (`ws://localhost:4000/ws`).
 
 ```bash
 npm run dev:web
@@ -90,20 +90,20 @@ npm run dev:web
 ### Core API (`services/api` — NestJS on `:4000`)
 
 ```bash
-# Run migrations & populate demo user (demo@cuedeck.dev) + sample items
+# Run migrations & populate demo user (demo@cuedeck.dev) + v2 sample links & ideas
 npm --prefix services/api run db:migrate
 npm --prefix services/api run db:seed
 
-# Start API in watch mode (REST /api/v1, WS /ws, /healthz, /metrics)
+# Start API in watch mode (REST /api/v1, WS /ws, /healthz, /readyz, /metrics)
 npm run dev:api
 
 # Run unit & integration test suite
 npm --prefix services/api test
 ```
 
-### Async Media & Cover Worker (`services/worker` — Go on `:8081`)
+### Async Cover & Preview Worker (`services/worker` — Go on `:8081`)
 
-Consumes RabbitMQ queues (`ingest.metadata`, `ingest.cover`, `ingest.search`, `ingest.dlq`), extracts YouTube metadata/chapters/transcripts and blog Reader Markdown, archives optimized covers + `blurhash` (or typographic fallback covers) to MinIO, indexes Meilisearch, and broadcasts `item.enriched` via Redis Pub/Sub:
+Consumes RabbitMQ queues (`ingest.metadata`, `ingest.cover`, `ingest.search`, `ingest.dlq`), fetches title/domain/duration/reading time and lightweight plain-text `saved_excerpt` backups, archives optimized cover images + `blurhash` (or minimal typographic fallback SVGs) to MinIO, indexes Meilisearch `media_items`, and publishes `item.enriched` via Redis Pub/Sub:
 
 ```bash
 cd services/worker
@@ -116,7 +116,7 @@ go run ./cmd/worker
 
 ### Browser Extension (`apps/extension` — WXT MV3)
 
-Captures 1-click saves plus logged-in **LinkedIn**, **X**, **YouTube**, and **Blog** DOM snapshots with offline queue support:
+1-click toolbar save, `Alt+Shift+S` hotkey, right-click context menu, optional "Save straight to Ideas to Build" toggle, and lightweight cover + plain-text excerpt backup capture:
 
 ```bash
 cd apps/extension
@@ -128,7 +128,7 @@ npm run build
 **Load in Chrome / Arc / Brave / Edge:**
 1. Open `chrome://extensions` and enable **Developer mode**.
 2. Click **Load unpacked** and select `apps/extension/.output/chrome-mv3`.
-3. Click the CueDeck toolbar icon or press `Alt+Shift+S` to save any tab (or right-click → **Save to CueDeck**).
+3. Click the CueDeck toolbar icon or press `Alt+Shift+S` to save any tab.
 
 ### Desktop App (`apps/desktop` — Tauri v2 for macOS & Windows)
 
@@ -146,21 +146,21 @@ npm --prefix apps/desktop run build
 
 ### Mobile App (`apps/mobile` — Expo SDK 52 for iOS & Android)
 
-Includes native **iOS Share Extension** and **Android Share Intent** (`expo-share-intent`), Time-Budget Smart Queues, distraction-free player/reader, offline AsyncStorage queue, and Highlights Vault:
+Includes native **iOS Share Extension** and **Android Share Intent** (`expo-share-intent`), dedicated sections (**Videos**, **Blogs**, **LinkedIn**, **X**, **Other**, **Ideas to Build**), direct native-app redirects, slide-up Idea Sheet, 1-tap Done & Delete with 5s Undo, and offline AsyncStorage queue:
 
 ```bash
 cd apps/mobile
 npm start          # Launch Expo Dev Server (QR / simulator)
 npm run ios        # Build native iOS dev client (required for Share Extension)
 npm run android    # Build native Android dev client (required for Share Intent)
-npm test           # Run share-intent, time-budget, search & export unit tests
+npm test           # Run unit tests
 ```
 
 ---
 
 ## Burst Load Test & Pipeline Telemetry
 
-Fire **200 concurrent multi-platform saves** (50 YouTube, 50 Blog, 50 X, 50 LinkedIn) against `http://localhost:4000/api/v1/items`, measure `p50`/`p95`/`p99` API save latency against the `<150ms` SLO, and poll RabbitMQ & Prometheus ingestion metrics:
+Fire **200 concurrent multi-platform saves** (Videos, Blogs, LinkedIn, X, Other + Idea flags) against `http://localhost:4000/api/v1/items`, measure `p50`/`p95`/`p99` API save latency against the `<150ms` SLO, and poll RabbitMQ & Prometheus ingestion metrics:
 
 ```bash
 # Dry-run payload validation (no running stack required)
@@ -170,7 +170,7 @@ node infra/scripts/burst-load-test.mjs --dry-run
 node infra/scripts/burst-load-test.mjs --count=200 --concurrency=20
 ```
 
-Watch live ingestion throughput, WebP cover latency, queue depth, and DLQ status at:
+Watch live ingestion throughput, cover processing latency, queue depth, and DLQ status at:
 - **Grafana Pipeline Dashboard:** `http://localhost:3001` (`admin` / `cuedeck_admin`)
 - **RabbitMQ Management UI:** `http://localhost:15672` (`cuedeck` / `cuedeck_dev_password`)
 - **MinIO Console:** `http://localhost:9001` (`cuedeck` / `cuedeck_dev_password`)

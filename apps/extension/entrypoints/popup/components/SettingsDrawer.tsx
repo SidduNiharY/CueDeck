@@ -21,7 +21,7 @@ export function SettingsDrawer({
   const [webAppUrl, setWebAppUrl] = useState(settings.webAppUrl);
   const [authToken, setAuthToken] = useState(settings.authToken);
   const [demoMode, setDemoMode] = useState(settings.demoMode);
-  const [autoCaptureDom, setAutoCaptureDom] = useState(settings.autoCaptureDom);
+  const [autoSaveExcerpt, setAutoSaveExcerpt] = useState(settings.autoSaveExcerpt);
   const [saving, setSaving] = useState(false);
   const [flushMsg, setFlushMsg] = useState<string | null>(null);
 
@@ -34,7 +34,7 @@ export function SettingsDrawer({
         webAppUrl: webAppUrl.trim() || 'http://localhost:3000',
         authToken: authToken.trim(),
         demoMode,
-        autoCaptureDom,
+        autoSaveExcerpt,
       });
       onClose();
     } finally {
@@ -139,14 +139,14 @@ export function SettingsDrawer({
 
         <div className="snapshot-row">
           <div className="snapshot-text">
-            <span className="snapshot-title">Auto DOM Snapshot</span>
-            <span className="snapshot-sub">Capture LinkedIn, X, YouTube & article DOM</span>
+            <span className="snapshot-title">Save Excerpt Backup</span>
+            <span className="snapshot-sub">Stores plain-text backup if source post is deleted</span>
           </div>
           <button
             type="button"
-            className={`toggle-btn ${autoCaptureDom ? 'active' : ''}`}
-            aria-pressed={autoCaptureDom}
-            onClick={() => setAutoCaptureDom((v) => !v)}
+            className={`toggle-btn ${autoSaveExcerpt ? 'active' : ''}`}
+            aria-pressed={autoSaveExcerpt}
+            onClick={() => setAutoSaveExcerpt((v) => !v)}
           >
             <span className="toggle-thumb" />
           </button>

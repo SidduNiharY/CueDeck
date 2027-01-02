@@ -1,8 +1,8 @@
 {
   "name": "@cuedeck/mobile",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "CueDeck Mobile App (iOS & Android) — Expo SDK 52, Expo Router, NativeWind, and native Share Sheet capture",
+  "description": "CueDeck v2 Mobile App (iOS & Android) — Visual Link Deck & Ideas-to-Build Workspace with Expo SDK 52, Expo Router, NativeWind, and native Share Sheet capture",
   "main": "expo-router/entry",
   "scripts": {
     "start": "expo start",
@@ -38,8 +38,7 @@
     "react-native-gesture-handler": "~2.20.2",
     "react-native-reanimated": "~3.16.1",
     "react-native-safe-area-context": "4.12.0",
-    "react-native-screens": "~4.4.0",
-    "react-native-webview": "13.12.5"
+    "react-native-screens": "~4.4.0"
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",

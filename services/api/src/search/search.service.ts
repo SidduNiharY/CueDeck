@@ -1,73 +1,59 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import { and, desc, eq, ilike, or } from 'drizzle-orm';
+import { and, desc, eq, ilike, inArray, or, sql, SQL } from 'drizzle-orm';
 import { MeiliSearch } from 'meilisearch';
 import { loadConfig } from '../config/env';
 import { DatabaseService } from '../database/database.service';
 import {
-  HighlightRow,
-  highlights,
-  ItemStatus,
+  ContentSection,
+  IdeaPriority,
+  IdeaStatus,
+  itemTags,
   MediaItemRow,
   mediaItems,
   SourceType,
+  tags,
 } from '../database/schema';
 import { StorageService } from '../storage/storage.service';
 import { MetricsService } from '../telemetry/metrics.service';
 
 export const INDEX_MEDIA_ITEMS = 'media_items';
-export const INDEX_TRANSCRIPTS = 'transcripts';
-export const INDEX_HIGHLIGHTS = 'highlights';
 
-export type SearchScope = 'all' | 'items' | 'transcripts' | 'highlights';
+export type SearchMatchedField =
+  | 'title'
+  | 'domain'
+  | 'author_name'
+  | 'tags'
+  | 'idea_notes'
+  | 'idea_checklist_text'
+  | 'saved_excerpt';
 
 export interface SearchQueryInput {
   q: string;
-  type: SearchScope;
+  section?: ContentSection;
   sourceType?: SourceType;
-  status?: ItemStatus;
+  isIdea?: boolean;
+  ideaStatus?: IdeaStatus;
+  ideaPriority?: IdeaPriority;
   limit: number;
 }
 
 export interface MediaItemHitView {
   id: string;
   title: string;
+  domain: string;
   sourceType: SourceType;
-  status: ItemStatus;
   authorName: string | null;
   canonicalUrl: string;
   coverUrl: string | null;
   coverBlurhash: string | null;
   durationSeconds: number | null;
   readTimeSeconds: number | null;
+  isIdea: boolean;
+  ideaStatus: IdeaStatus;
+  ideaPriority: IdeaPriority;
+  tags: string[];
   snippet: string;
-  score?: number;
-}
-
-export interface TranscriptHitView {
-  id: string;
-  itemId: string;
-  title: string;
-  sourceType: SourceType;
-  coverUrl: string | null;
-  startSec: number;
-  endSec: number;
-  text: string;
-  highlightedSnippet?: string;
-  score?: number;
-}
-
-export interface HighlightHitView {
-  id: string;
-  itemId: string;
-  itemTitle: string;
-  sourceType: SourceType;
-  kind: HighlightRow['kind'];
-  color: HighlightRow['color'];
-  quoteText: string;
-  note: string | null;
-  startOffsetOrSec: number;
-  endOffsetOrSec: number;
-  highlightedSnippet?: string;
+  matchedField?: SearchMatchedField;
   score?: number;
 }
 
@@ -76,8 +62,6 @@ export interface SearchResultView {
   engine: 'meilisearch' | 'postgres_fallback';
   processingTimeMs: number;
   items: MediaItemHitView[];
-  transcripts: TranscriptHitView[];
-  highlights: HighlightHitView[];
   totalHits: number;
 }
 
@@ -110,16 +94,33 @@ export class SearchService implements OnModuleInit {
   }
 
   async configureIndexes(): Promise<void> {
+    const index = this.client.index(INDEX_MEDIA_ITEMS);
     await Promise.all([
-      this.client
-        .index(INDEX_MEDIA_ITEMS)
-        .updateFilterableAttributes(['user_id', 'source_type', 'status']),
-      this.client
-        .index(INDEX_TRANSCRIPTS)
-        .updateFilterableAttributes(['user_id', 'item_id', 'source_type']),
-      this.client
-        .index(INDEX_HIGHLIGHTS)
-        .updateFilterableAttributes(['user_id', 'item_id', 'kind', 'color', 'source_type']),
+      index.updateSearchableAttributes([
+        'title',
+        'domain',
+        'author_name',
+        'tags',
+        'idea_notes',
+        'idea_checklist_text',
+        'saved_excerpt',
+      ]),
+      index.updateFilterableAttributes([
+        'user_id',
+        'source_type',
+        'is_idea',
+        'idea_status',
+        'idea_priority',
+        'tags',
+        'duration_seconds',
+        'read_time_seconds',
+      ]),
+      index.updateSortableAttributes([
+        'created_at',
+        'updated_at',
+        'duration_seconds',
+        'read_time_seconds',
+      ]),
     ]);
   }
 
@@ -130,13 +131,11 @@ export class SearchService implements OnModuleInit {
     const startedAt = Date.now();
     try {
       const result = await this.searchMeilisearch(userId, query, startedAt);
-      this.metrics.searchDurationSeconds.observe(
-        { engine: 'meilisearch' },
-        (Date.now() - startedAt) / 1000,
-      );
+      const sec = (Date.now() - startedAt) / 1000;
+      this.metrics.searchDurationSeconds.observe({ engine: 'meilisearch' }, sec);
       this.metrics.cuedeckSearchDurationSeconds.observe(
         { engine: 'meilisearch' },
-        (Date.now() - startedAt) / 1000,
+        sec,
       );
       return result;
     } catch (err) {
@@ -148,13 +147,14 @@ export class SearchService implements OnModuleInit {
         query,
         startedAt,
       );
+      const sec = (Date.now() - startedAt) / 1000;
       this.metrics.searchDurationSeconds.observe(
         { engine: 'postgres_fallback' },
-        (Date.now() - startedAt) / 1000,
+        sec,
       );
       this.metrics.cuedeckSearchDurationSeconds.observe(
         { engine: 'postgres_fallback' },
-        (Date.now() - startedAt) / 1000,
+        sec,
       );
       return fallback;
     }
@@ -166,111 +166,122 @@ export class SearchService implements OnModuleInit {
     startedAt: number,
   ): Promise<SearchResultView> {
     const escapedUser = userId.replace(/"/g, '\\"');
-    const itemFilters = [`user_id = "${escapedUser}"`];
-    if (query.sourceType) itemFilters.push(`source_type = "${query.sourceType}"`);
-    if (query.status) itemFilters.push(`status = "${query.status}"`);
+    const filters = [`user_id = "${escapedUser}"`];
 
-    const transcriptFilters = [`user_id = "${escapedUser}"`];
-    if (query.sourceType) {
-      transcriptFilters.push(`source_type = "${query.sourceType}"`);
+    if (query.section) {
+      switch (query.section) {
+        case 'videos':
+          filters.push(
+            `(source_type = "youtube" OR source_type = "youtube_short")`,
+          );
+          break;
+        case 'blogs':
+          filters.push(`source_type = "blog"`);
+          break;
+        case 'linkedin':
+          filters.push(`source_type = "linkedin"`);
+          break;
+        case 'x':
+          filters.push(`source_type = "x"`);
+          break;
+        case 'other':
+          filters.push(`source_type = "other"`);
+          break;
+        case 'ideas':
+          filters.push(`is_idea = true`);
+          break;
+      }
     }
 
-    const highlightFilters = [`user_id = "${escapedUser}"`];
     if (query.sourceType) {
-      highlightFilters.push(`source_type = "${query.sourceType}"`);
+      filters.push(`source_type = "${query.sourceType}"`);
+    }
+    if (query.isIdea !== undefined) {
+      filters.push(`is_idea = ${query.isIdea ? 'true' : 'false'}`);
+    }
+    if (query.ideaStatus) {
+      filters.push(`idea_status = "${query.ideaStatus}"`);
+    }
+    if (query.ideaPriority) {
+      filters.push(`idea_priority = "${query.ideaPriority}"`);
     }
 
-    const wantItems = query.type === 'all' || query.type === 'items';
-    const wantTranscripts = query.type === 'all' || query.type === 'transcripts';
-    const wantHighlights = query.type === 'all' || query.type === 'highlights';
+    const res = await this.client.index(INDEX_MEDIA_ITEMS).search(query.q, {
+      limit: query.limit,
+      filter: filters.join(' AND '),
+      attributesToCrop: ['idea_notes', 'idea_checklist_text', 'saved_excerpt'],
+      cropLength: 160,
+      attributesToHighlight: [
+        'title',
+        'domain',
+        'author_name',
+        'idea_notes',
+        'idea_checklist_text',
+        'saved_excerpt',
+      ],
+    });
 
-    const [itemsRes, transcriptsRes, highlightsRes] = await Promise.all([
-      wantItems
-        ? this.client.index(INDEX_MEDIA_ITEMS).search(query.q, {
-            limit: query.limit,
-            filter: itemFilters.join(' AND '),
-            attributesToCrop: ['preview_excerpt', 'reader_markdown'],
-            cropLength: 180,
-            attributesToHighlight: ['title', 'preview_excerpt', 'reader_markdown'],
-          })
-        : Promise.resolve({ hits: [] }),
-      wantTranscripts
-        ? this.client.index(INDEX_TRANSCRIPTS).search(query.q, {
-            limit: query.limit,
-            filter: transcriptFilters.join(' AND '),
-            attributesToHighlight: ['text'],
-          })
-        : Promise.resolve({ hits: [] }),
-      wantHighlights
-        ? this.client.index(INDEX_HIGHLIGHTS).search(query.q, {
-            limit: query.limit,
-            filter: highlightFilters.join(' AND '),
-            attributesToHighlight: ['quote_text', 'note'],
-          })
-        : Promise.resolve({ hits: [] }),
-    ]);
-
+    const needle = query.q.toLowerCase();
     const items: MediaItemHitView[] = (
-      itemsRes.hits as Array<Record<string, unknown>>
+      res.hits as Array<Record<string, unknown>>
     ).map((h) => {
       const formatted = h._formatted as Record<string, string> | undefined;
+      const title = String(h.title || h.canonical_url || 'Untitled');
+      const domain = String(h.domain || '');
+      const authorName = h.author_name ? String(h.author_name) : null;
+      const ideaNotes = String(h.idea_notes || '');
+      const checklistText = String(h.idea_checklist_text || '');
+      const savedExcerpt = String(h.saved_excerpt || '');
+      const itemTagNames = Array.isArray(h.tags)
+        ? (h.tags as unknown[]).map(String)
+        : [];
+
+      const matchedField = this.detectMatchedField(
+        needle,
+        title,
+        domain,
+        authorName,
+        itemTagNames,
+        ideaNotes,
+        checklistText,
+        savedExcerpt,
+      );
+
+      const snippet =
+        (matchedField === 'idea_notes' && formatted?.idea_notes) ||
+        (matchedField === 'idea_checklist_text' &&
+          formatted?.idea_checklist_text) ||
+        (matchedField === 'saved_excerpt' && formatted?.saved_excerpt) ||
+        formatted?.idea_notes ||
+        formatted?.saved_excerpt ||
+        ideaNotes.slice(0, 160) ||
+        savedExcerpt.slice(0, 160) ||
+        domain;
+
+      const coverKeyOrUrl =
+        (h.cover_url as string | null) ??
+        (h.cover_image_key as string | null) ??
+        null;
+
       return {
         id: String(h.id),
-        title: String(h.title || h.canonical_url || 'Untitled'),
-        sourceType: (h.source_type as SourceType) || 'blog',
-        status: (h.status as ItemStatus) || 'inbox',
-        authorName: h.author_name ? String(h.author_name) : null,
+        title,
+        domain,
+        sourceType: (h.source_type as SourceType) || 'other',
+        authorName,
         canonicalUrl: String(h.canonical_url || ''),
-        coverUrl: this.storage.resolvePublicUrl(
-          (h.cover_image_key as string | null) ?? null,
-        ),
+        coverUrl: this.storage.resolvePublicUrl(coverKeyOrUrl),
         coverBlurhash: h.cover_blurhash ? String(h.cover_blurhash) : null,
         durationSeconds:
           typeof h.duration_seconds === 'number' ? h.duration_seconds : null,
         readTimeSeconds:
           typeof h.read_time_seconds === 'number' ? h.read_time_seconds : null,
-        snippet:
-          formatted?.preview_excerpt ||
-          formatted?.reader_markdown ||
-          String(h.preview_excerpt || ''),
-      };
-    });
-
-    const transcripts: TranscriptHitView[] = (
-      transcriptsRes.hits as Array<Record<string, unknown>>
-    ).map((h) => {
-      const formatted = h._formatted as Record<string, string> | undefined;
-      return {
-        id: String(h.id),
-        itemId: String(h.item_id),
-        title: String(h.title || 'Untitled Video'),
-        sourceType: (h.source_type as SourceType) || 'youtube',
-        coverUrl: this.storage.resolvePublicUrl(
-          (h.cover_image_key as string | null) ?? null,
-        ),
-        startSec: Number(h.start_sec ?? 0),
-        endSec: Number(h.end_sec ?? 0),
-        text: String(h.text || ''),
-        highlightedSnippet: formatted?.text || String(h.text || ''),
-      };
-    });
-
-    const highlightHits: HighlightHitView[] = (
-      highlightsRes.hits as Array<Record<string, unknown>>
-    ).map((h) => {
-      const formatted = h._formatted as Record<string, string> | undefined;
-      return {
-        id: String(h.id),
-        itemId: String(h.item_id),
-        itemTitle: String(h.item_title || 'Untitled'),
-        sourceType: (h.source_type as SourceType) || 'blog',
-        kind: (h.kind as HighlightRow['kind']) || 'text',
-        color: (h.color as HighlightRow['color']) || 'amber',
-        quoteText: String(h.quote_text || ''),
-        note: h.note ? String(h.note) : null,
-        startOffsetOrSec: Number(h.start_offset_or_sec ?? 0),
-        endOffsetOrSec: Number(h.end_offset_or_sec ?? 0),
-        highlightedSnippet: formatted?.quote_text || String(h.quote_text || ''),
+        isIdea: Boolean(h.is_idea),
+        ideaStatus: (h.idea_status as IdeaStatus) || 'saved',
+        ideaPriority: (h.idea_priority as IdeaPriority) || 'medium',
+        tags: itemTagNames,
+        snippet,
+        matchedField,
       };
     });
 
@@ -279,9 +290,7 @@ export class SearchService implements OnModuleInit {
       engine: 'meilisearch',
       processingTimeMs: Date.now() - startedAt,
       items,
-      transcripts,
-      highlights: highlightHits,
-      totalHits: items.length + transcripts.length + highlightHits.length,
+      totalHits: items.length,
     };
   }
 
@@ -293,160 +302,166 @@ export class SearchService implements OnModuleInit {
     const pattern = `%${query.q}%`;
     const needle = query.q.toLowerCase();
 
-    const wantItems = query.type === 'all' || query.type === 'items';
-    const wantTranscripts = query.type === 'all' || query.type === 'transcripts';
-    const wantHighlights = query.type === 'all' || query.type === 'highlights';
+    const conditions: SQL[] = [
+      eq(mediaItems.userId, userId),
+      or(
+        ilike(mediaItems.title, pattern),
+        ilike(mediaItems.domain, pattern),
+        ilike(mediaItems.authorName, pattern),
+        ilike(mediaItems.ideaNotes, pattern),
+        ilike(mediaItems.savedExcerpt, pattern),
+        ilike(mediaItems.canonicalUrl, pattern),
+        sql`CAST(${mediaItems.ideaChecklistJson} AS text) ILIKE ${pattern}`,
+        sql`EXISTS (SELECT 1 FROM item_tags it INNER JOIN tags t ON t.id = it.tag_id WHERE it.item_id = ${mediaItems.id} AND t.name ILIKE ${pattern})`,
+      )!,
+    ];
 
-    let itemHits: MediaItemHitView[] = [];
-    if (wantItems) {
-      const itemConditions = [
-        eq(mediaItems.userId, userId),
-        or(
-          ilike(mediaItems.title, pattern),
-          ilike(mediaItems.previewExcerpt, pattern),
-          ilike(mediaItems.readerMarkdown, pattern),
-          ilike(mediaItems.authorName, pattern),
-          ilike(mediaItems.canonicalUrl, pattern),
-        ),
-      ];
-      if (query.sourceType) {
-        itemConditions.push(eq(mediaItems.sourceType, query.sourceType));
+    if (query.section) {
+      switch (query.section) {
+        case 'videos':
+          conditions.push(
+            inArray(mediaItems.sourceType, ['youtube', 'youtube_short']),
+          );
+          break;
+        case 'blogs':
+          conditions.push(eq(mediaItems.sourceType, 'blog'));
+          break;
+        case 'linkedin':
+          conditions.push(eq(mediaItems.sourceType, 'linkedin'));
+          break;
+        case 'x':
+          conditions.push(eq(mediaItems.sourceType, 'x'));
+          break;
+        case 'other':
+          conditions.push(eq(mediaItems.sourceType, 'other'));
+          break;
+        case 'ideas':
+          conditions.push(eq(mediaItems.isIdea, true));
+          break;
       }
-      if (query.status) {
-        itemConditions.push(eq(mediaItems.status, query.status));
+    }
+
+    if (query.sourceType) {
+      conditions.push(eq(mediaItems.sourceType, query.sourceType));
+    }
+    if (query.isIdea !== undefined) {
+      conditions.push(eq(mediaItems.isIdea, query.isIdea));
+    }
+    if (query.ideaStatus) {
+      conditions.push(eq(mediaItems.ideaStatus, query.ideaStatus));
+    }
+    if (query.ideaPriority) {
+      conditions.push(eq(mediaItems.ideaPriority, query.ideaPriority));
+    }
+
+    const matchedItems = await this.database.db
+      .select()
+      .from(mediaItems)
+      .where(and(...conditions))
+      .orderBy(desc(mediaItems.updatedAt))
+      .limit(query.limit);
+
+    const itemIds = matchedItems.map((m) => m.id);
+    const tagsByItem = new Map<string, string[]>();
+    if (itemIds.length > 0) {
+      const tagRows = await this.database.db
+        .select({ itemId: itemTags.itemId, name: tags.name })
+        .from(itemTags)
+        .innerJoin(tags, eq(itemTags.tagId, tags.id))
+        .where(inArray(itemTags.itemId, itemIds));
+
+      for (const tr of tagRows) {
+        const list = tagsByItem.get(tr.itemId) || [];
+        list.push(tr.name);
+        tagsByItem.set(tr.itemId, list);
       }
+    }
 
-      const matchedItems = await this.database.db
-        .select()
-        .from(mediaItems)
-        .where(and(...itemConditions))
-        .orderBy(desc(mediaItems.createdAt))
-        .limit(query.limit);
+    const items: MediaItemHitView[] = matchedItems.map((row) => {
+      const checklistText = (row.ideaChecklistJson ?? [])
+        .map((c) => c.text)
+        .join(' · ');
+      const itemTagNames = tagsByItem.get(row.id) ?? [];
+      const matchedField = this.detectMatchedField(
+        needle,
+        row.title,
+        row.domain,
+        row.authorName ?? null,
+        itemTagNames,
+        row.ideaNotes,
+        checklistText,
+        row.savedExcerpt ?? '',
+      );
 
-      itemHits = matchedItems.map((row) => ({
+      const snippetSource =
+        matchedField === 'idea_notes'
+          ? row.ideaNotes
+          : matchedField === 'idea_checklist_text'
+            ? checklistText
+            : matchedField === 'saved_excerpt'
+              ? row.savedExcerpt || ''
+              : row.ideaNotes || row.savedExcerpt || row.title || row.domain;
+
+      return {
         id: row.id,
         title: row.title || row.canonicalUrl,
+        domain: row.domain,
         sourceType: row.sourceType,
-        status: row.status,
         authorName: row.authorName ?? null,
         canonicalUrl: row.canonicalUrl,
         coverUrl: this.storage.resolvePublicUrl(row.coverImageKey),
         coverBlurhash: row.coverBlurhash ?? null,
         durationSeconds: row.durationSeconds ?? null,
         readTimeSeconds: row.readTimeSeconds ?? null,
-        snippet: this.buildSnippet(
-          row.previewExcerpt || row.readerMarkdown || row.title || '',
-          needle,
-        ),
-      }));
-    }
-
-    const transcriptHits: TranscriptHitView[] = [];
-    if (wantTranscripts) {
-      const tConditions = [eq(mediaItems.userId, userId)];
-      if (query.sourceType) {
-        tConditions.push(eq(mediaItems.sourceType, query.sourceType));
-      }
-      const candidateItems = await this.database.db
-        .select()
-        .from(mediaItems)
-        .where(and(...tConditions))
-        .orderBy(desc(mediaItems.createdAt))
-        .limit(100);
-
-      for (const item of candidateItems) {
-        const segments = item.transcriptJson || [];
-        for (let idx = 0; idx < segments.length; idx++) {
-          const seg = segments[idx];
-          if (seg.text && seg.text.toLowerCase().includes(needle)) {
-            transcriptHits.push({
-              id: `${item.id}_${idx}`,
-              itemId: item.id,
-              title: item.title || item.canonicalUrl,
-              sourceType: item.sourceType,
-              coverUrl: this.storage.resolvePublicUrl(item.coverImageKey),
-              startSec: seg.startSec,
-              endSec: seg.endSec,
-              text: seg.text,
-              highlightedSnippet: seg.text,
-            });
-            if (transcriptHits.length >= query.limit) break;
-          }
-        }
-        if (transcriptHits.length >= query.limit) break;
-      }
-    }
-
-    let highlightHits: HighlightHitView[] = [];
-    if (wantHighlights) {
-      const hRows = await this.database.db
-        .select({
-          highlight: highlights,
-          itemTitle: mediaItems.title,
-          itemUrl: mediaItems.canonicalUrl,
-          sourceType: mediaItems.sourceType,
-        })
-        .from(highlights)
-        .innerJoin(mediaItems, eq(highlights.itemId, mediaItems.id))
-        .where(
-          and(
-            eq(highlights.userId, userId),
-            query.sourceType
-              ? eq(mediaItems.sourceType, query.sourceType)
-              : undefined,
-            or(
-              ilike(highlights.quoteText, pattern),
-              ilike(highlights.note, pattern),
-            ),
-          ),
-        )
-        .orderBy(desc(highlights.createdAt))
-        .limit(query.limit);
-
-      highlightHits = hRows.map((row) => ({
-        id: row.highlight.id,
-        itemId: row.highlight.itemId,
-        itemTitle: row.itemTitle || row.itemUrl,
-        sourceType: row.sourceType,
-        kind: row.highlight.kind,
-        color: row.highlight.color,
-        quoteText: row.highlight.quoteText,
-        note: row.highlight.note ?? null,
-        startOffsetOrSec: row.highlight.startOffsetOrSec,
-        endOffsetOrSec: row.highlight.endOffsetOrSec,
-        highlightedSnippet: row.highlight.quoteText,
-      }));
-    }
+        isIdea: row.isIdea,
+        ideaStatus: row.ideaStatus,
+        ideaPriority: row.ideaPriority,
+        tags: itemTagNames,
+        snippet: this.buildSnippet(snippetSource, needle),
+        matchedField,
+      };
+    });
 
     return {
       query: query.q,
       engine: 'postgres_fallback',
       processingTimeMs: Date.now() - startedAt,
-      items: itemHits,
-      transcripts: transcriptHits,
-      highlights: highlightHits,
-      totalHits: itemHits.length + transcriptHits.length + highlightHits.length,
+      items,
+      totalHits: items.length,
     };
   }
 
-  async indexMediaItem(item: MediaItemRow): Promise<void> {
+  async indexMediaItem(
+    item: MediaItemRow,
+    tagNames: string[] = [],
+  ): Promise<void> {
     try {
+      const checklistText = (item.ideaChecklistJson ?? [])
+        .map((c) => c.text)
+        .join(' ');
       await this.client.index(INDEX_MEDIA_ITEMS).addDocuments([
         {
           id: item.id,
           user_id: item.userId,
           source_type: item.sourceType,
-          status: item.status,
           canonical_url: item.canonicalUrl,
+          domain: item.domain,
           title: item.title || item.canonicalUrl,
           author_name: item.authorName,
-          preview_excerpt: item.previewExcerpt,
-          reader_markdown: item.readerMarkdown,
+          saved_excerpt: item.savedExcerpt,
+          idea_notes: item.ideaNotes,
+          idea_checklist_text: checklistText,
+          is_idea: item.isIdea,
+          idea_status: item.ideaStatus,
+          idea_priority: item.ideaPriority,
+          tags: tagNames,
           cover_image_key: item.coverImageKey,
+          cover_url: this.storage.resolvePublicUrl(item.coverImageKey),
           cover_blurhash: item.coverBlurhash,
           duration_seconds: item.durationSeconds,
           read_time_seconds: item.readTimeSeconds,
           created_at: item.createdAt.toISOString(),
+          updated_at: item.updatedAt.toISOString(),
         },
       ]);
     } catch {
@@ -462,46 +477,40 @@ export class SearchService implements OnModuleInit {
     }
   }
 
-  async indexHighlight(
-    highlight: HighlightRow,
-    item: Pick<MediaItemRow, 'title' | 'canonicalUrl' | 'sourceType'>,
-  ): Promise<void> {
-    try {
-      await this.client.index(INDEX_HIGHLIGHTS).addDocuments([
-        {
-          id: highlight.id,
-          item_id: highlight.itemId,
-          user_id: highlight.userId,
-          item_title: item.title || item.canonicalUrl,
-          source_type: item.sourceType,
-          kind: highlight.kind,
-          color: highlight.color,
-          quote_text: highlight.quoteText,
-          note: highlight.note,
-          start_offset_or_sec: highlight.startOffsetOrSec,
-          end_offset_or_sec: highlight.endOffsetOrSec,
-          created_at: highlight.createdAt.toISOString(),
-        },
-      ]);
-    } catch {
-      return;
+  private detectMatchedField(
+    needle: string,
+    title: string,
+    domain: string,
+    authorName: string | null,
+    tagNames: string[],
+    ideaNotes: string,
+    checklistText: string,
+    savedExcerpt: string,
+  ): SearchMatchedField {
+    if (title.toLowerCase().includes(needle)) return 'title';
+    if (ideaNotes.toLowerCase().includes(needle)) return 'idea_notes';
+    if (checklistText.toLowerCase().includes(needle)) {
+      return 'idea_checklist_text';
     }
-  }
-
-  async removeHighlight(highlightId: string): Promise<void> {
-    try {
-      await this.client.index(INDEX_HIGHLIGHTS).deleteDocument(highlightId);
-    } catch {
-      return;
+    if (tagNames.some((t) => t.toLowerCase().includes(needle))) return 'tags';
+    if (authorName && authorName.toLowerCase().includes(needle)) {
+      return 'author_name';
     }
+    if (domain.toLowerCase().includes(needle)) return 'domain';
+    if (savedExcerpt.toLowerCase().includes(needle)) return 'saved_excerpt';
+    return 'title';
   }
 
   private buildSnippet(text: string, needle: string): string {
     if (!text) return '';
     const idx = text.toLowerCase().indexOf(needle);
-    if (idx === -1) return text.slice(0, 180);
-    const start = Math.max(0, idx - 60);
-    const end = Math.min(text.length, idx + needle.length + 100);
-    return (start > 0 ? '…' : '') + text.slice(start, end) + (end < text.length ? '…' : '');
+    if (idx === -1) return text.slice(0, 160);
+    const start = Math.max(0, idx - 50);
+    const end = Math.min(text.length, idx + needle.length + 90);
+    return (
+      (start > 0 ? '…' : '') +
+      text.slice(start, end) +
+      (end < text.length ? '…' : '')
+    );
   }
 }

@@ -1,12 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" fill="none">
   <rect width="960" height="600" fill="#131921"/>
   <rect x="44" y="44" width="872" height="512" rx="20" fill="#18212B" stroke="#5CA1E3" stroke-opacity="0.22"/>
-  <text x="86" y="142" fill="#5CA1E3" font-family="ui-monospace, monospace" font-size="14" font-weight="600" letter-spacing="1.6">SLIDE 1 / 5 · SEARCH ARCHITECTURE</text>
+  <text x="86" y="142" fill="#5CA1E3" font-family="ui-monospace, monospace" font-size="14" font-weight="600" letter-spacing="1.6">LINKEDIN · SEARCH ARCHITECTURE</text>
   <text x="86" y="232" fill="#F3F1EC" font-family="Georgia, serif" font-size="60" font-weight="500" letter-spacing="-1.8">The Quiet Anatomy</text>
   <text x="86" y="298" fill="#93C5FD" font-family="Georgia, serif" font-size="54" font-style="italic">of Sub-50ms Search</text>
-  <text x="86" y="362" fill="#9CB0C4" font-family="system-ui, sans-serif" font-size="22">Indexing 1M transcripts, highlights &amp; markdown notes</text>
+  <text x="86" y="362" fill="#9CB0C4" font-family="system-ui, sans-serif" font-size="22">Indexing titles, notes, checklists &amp; plain-text excerpts</text>
   <line x1="86" y1="422" x2="874" y2="422" stroke="#ffffff" stroke-opacity="0.09"/>
   <text x="86" y="466" fill="#E6EBF0" font-family="system-ui, sans-serif" font-size="17" font-weight="600">Arjun Mehta</text>
   <text x="198" y="466" fill="#7D93A8" font-family="system-ui, sans-serif" font-size="16">· Staff Search Engineer</text>
-  <text x="874" y="466" text-anchor="end" fill="#5CA1E3" font-family="ui-monospace, monospace" font-size="15">Swipe →</text>
 </svg>

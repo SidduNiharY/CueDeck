@@ -15,27 +15,28 @@ func TestSocialExtractorExtensionSnapshot(t *testing.T) {
 		UserID:       "u-1",
 		URL:          "https://x.com/engineer/status/12345?s=20",
 		SourceType:   model.SourceX,
+		Title:        "Moving media ingestion to Go workers",
 		AuthorName:   "Maya Chen",
 		AuthorHandle: "@mayachen",
-		RawText:      "1/ Why we moved media ingestion to Go workers.\n---\n2/ Memory dropped by 80% under burst traffic.",
-		MediaURLs:    []string{"https://pbs.twimg.com/media/1.jpg", "https://pbs.twimg.com/media/1.jpg", "https://pbs.twimg.com/media/2.jpg"},
+		CoverURL:     "https://pbs.twimg.com/media/1.jpg",
+		SavedExcerpt: "Why we moved media ingestion to Go workers — memory dropped by 80% under burst traffic.",
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if res.Partial {
-		t.Errorf("expected full capture for extension DOM snapshot")
+		t.Errorf("expected full capture for snapshot payload")
+	}
+	if res.Domain != "x.com" {
+		t.Errorf("expected domain x.com, got %q", res.Domain)
 	}
 	if res.CanonicalURL != "https://x.com/engineer/status/12345" {
 		t.Errorf("expected tracking param stripped, got %q", res.CanonicalURL)
 	}
-	if len(res.MediaURLs) != 2 {
-		t.Errorf("expected deduplicated media URLs (2), got %d", len(res.MediaURLs))
-	}
 	if res.CoverURL != "https://pbs.twimg.com/media/1.jpg" {
-		t.Errorf("expected first media URL promoted as coverUrl, got %q", res.CoverURL)
+		t.Errorf("unexpected cover URL: %q", res.CoverURL)
 	}
-	if !strings.Contains(res.ReaderMarkdown, "---") {
-		t.Errorf("expected thread delimiter preserved in markdown: %q", res.ReaderMarkdown)
+	if !strings.Contains(res.SavedExcerpt, "80%") {
+		t.Errorf("expected saved_excerpt backup preserved: %q", res.SavedExcerpt)
 	}
 }

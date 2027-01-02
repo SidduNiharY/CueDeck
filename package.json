@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "packageManager": "npm@11.12.0",
-  "description": "CueDeck — Cross-Platform Personal Media Queue, Distraction-Free Reader/Player, Rich Cover Previews & Universal Highlights Engine",
+  "description": "CueDeck — Cross-Platform Visual Link Deck & Idea Implementation Hub",
   "workspaces": [
     "apps/*",
     "services/*",

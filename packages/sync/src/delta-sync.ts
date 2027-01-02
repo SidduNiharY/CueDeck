@@ -41,7 +41,7 @@ export class DeltaSyncManager {
 
   constructor(options: DeltaSyncManagerOptions) {
     this.storage = options.storage;
-    this.cursorStorageKey = options.cursorStorageKey ?? 'delta_cursor_v1';
+    this.cursorStorageKey = options.cursorStorageKey ?? 'delta_cursor_v2';
     this.pageSize = options.pageSize ?? 100;
     this.maxPagesPerPull = options.maxPagesPerPull ?? 20;
   }
@@ -142,7 +142,7 @@ export class DeltaSyncManager {
 }
 
 /**
- * Pure helper to apply ordered `SyncEvent`s to a list of `MediaItem`s idempotently.
+ * Pure helper to apply ordered CueDeck v2 `SyncEvent`s to a list of `MediaItem`s idempotently.
  */
 export function applySyncEventsToItems(
   items: MediaItem[],
@@ -152,47 +152,23 @@ export function applySyncEventsToItems(
   const ordered = [...events].sort((a, b) => a.seq - b.seq);
 
   for (const event of ordered) {
-    if (event.entityType === 'media_item') {
-      if (event.action === 'deleted') {
-        byId.delete(event.entityId);
-        continue;
-      }
-      const existing = byId.get(event.entityId);
-      const patch = event.payload as Partial<MediaItem>;
-      if (existing) {
-        byId.set(event.entityId, {
-          ...existing,
-          ...patch,
-          updatedAt: patch.updatedAt ?? event.createdAt,
-        });
-      } else if (patch.id && patch.canonicalUrl && patch.sourceType) {
-        byId.set(event.entityId, patch as MediaItem);
-      }
-    } else if (event.entityType === 'playback_progress') {
-      const payload = event.payload as {
-        itemId?: string;
-        positionSeconds?: number;
-        scrollPercent?: number;
-        completed?: boolean;
-        updatedAt?: string;
-      };
-      const targetId = payload.itemId ?? event.entityId;
-      const existing = byId.get(targetId);
-      if (existing && existing.playbackProgress) {
-        byId.set(targetId, {
-          ...existing,
-          playbackProgress: {
-            ...existing.playbackProgress,
-            positionSeconds:
-              payload.positionSeconds ??
-              existing.playbackProgress.positionSeconds,
-            scrollPercent:
-              payload.scrollPercent ?? existing.playbackProgress.scrollPercent,
-            completed: payload.completed ?? existing.playbackProgress.completed,
-            updatedAt: payload.updatedAt ?? event.createdAt,
-          },
-        });
-      }
+    if (event.entityType !== 'media_item') {
+      continue;
+    }
+    if (event.action === 'deleted') {
+      byId.delete(event.entityId);
+      continue;
+    }
+    const existing = byId.get(event.entityId);
+    const patch = event.payload as Partial<MediaItem>;
+    if (existing) {
+      byId.set(event.entityId, {
+        ...existing,
+        ...patch,
+        updatedAt: patch.updatedAt ?? event.createdAt,
+      });
+    } else if (patch.id && patch.canonicalUrl && patch.sourceType) {
+      byId.set(event.entityId, patch as MediaItem);
     }
   }
 

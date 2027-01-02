@@ -39,7 +39,6 @@ func TestEncodeBlurhashDeterministicAndValid(t *testing.T) {
 	if h1 != h2 {
 		t.Fatalf("blurhash not deterministic: %q vs %q", h1, h2)
 	}
-	// Length for xComponents=4, yComponents=3 is 4 + 2*4*3 = 28 chars.
 	wantLen := 4 + 2*4*3
 	if len(h1) != wantLen {
 		t.Fatalf("expected blurhash length %d, got %d (%q)", wantLen, len(h1), h1)
@@ -51,15 +50,15 @@ func TestEncodeBlurhashDeterministicAndValid(t *testing.T) {
 	}
 }
 
-func TestGenerateFallbackCoverSVG(t *testing.T) {
+func TestGenerateFallbackCoverSVGMinimalV2(t *testing.T) {
 	readSec := 480
 	in := FallbackCoverInput{
 		ItemID:          "item-42",
-		SourceType:      model.SourceBlog,
-		Title:           "Scaling PostgreSQL & RabbitMQ Beyond 10k Saves/Sec <Without Pain>",
+		SourceType:      model.SourceOther,
+		Title:           "Scaling PostgreSQL & RabbitMQ <Without Pain>",
+		Domain:          "docs.cuedeck.app",
 		AuthorName:      "Jordan Patel",
-		AuthorHandle:    "@jpatel",
-		CanonicalURL:    "https://blog.cuedeck.app/scaling",
+		CanonicalURL:    "https://docs.cuedeck.app/scaling",
 		ReadTimeSeconds: &readSec,
 	}
 
@@ -70,8 +69,11 @@ func TestGenerateFallbackCoverSVG(t *testing.T) {
 		t.Fatal("fallback cover generation must be deterministic")
 	}
 	s := string(svg1)
-	if !strings.HasPrefix(s, "<svg ") || !strings.Contains(s, "ARTICLE") {
-		t.Fatalf("unexpected SVG header/badge")
+	if !strings.HasPrefix(s, "<svg ") || !strings.Contains(s, "LINK") {
+		t.Fatalf("unexpected SVG header/badge for other source")
+	}
+	if !strings.Contains(s, "docs.cuedeck.app") {
+		t.Errorf("expected domain rendered in minimal fallback card")
 	}
 	if !strings.Contains(s, "8 min read") {
 		t.Errorf("expected read-time pill in SVG")

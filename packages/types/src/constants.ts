@@ -49,8 +49,6 @@ export const REDIS_CHANNELS = {
 
 export const MEILISEARCH_INDEXES = {
   MEDIA_ITEMS: 'media_items',
-  TRANSCRIPTS: 'transcripts',
-  HIGHLIGHTS: 'highlights',
 } as const;
 
 export const MINIO_CONFIG = {
@@ -63,34 +61,35 @@ export const MINIO_CONFIG = {
 export const SOURCE_TYPES = [
   'youtube',
   'youtube_short',
+  'blog',
   'linkedin',
   'x',
-  'blog',
+  'other',
 ] as const;
 
-export const ITEM_STATUSES = [
-  'inbox',
-  'queued',
-  'archived',
-  'snoozed',
-  'cold',
+export const CONTENT_SECTIONS = [
+  'videos',
+  'blogs',
+  'linkedin',
+  'x',
+  'other',
+  'ideas',
 ] as const;
+
+export const IDEA_STATUSES = [
+  'saved',
+  'planned',
+  'building',
+  'implemented',
+] as const;
+
+export const IDEA_PRIORITIES = ['low', 'medium', 'high'] as const;
 
 export const INGEST_STATUSES = [
   'pending',
   'ready',
   'partial',
   'failed',
-] as const;
-
-export const HIGHLIGHT_KINDS = ['text', 'video_timestamp'] as const;
-
-export const HIGHLIGHT_COLORS = [
-  'amber',
-  'emerald',
-  'sky',
-  'rose',
-  'violet',
 ] as const;
 
 export const DEVICE_PLATFORMS = [
@@ -105,10 +104,10 @@ export const DEVICE_PLATFORMS = [
 export const TIME_BUDGET_FILTERS = ['quick', 'break', 'deep'] as const;
 
 /**
- * Duration thresholds in seconds for Time-Budget Smart Queues.
- * - quick: < 3 min (<= 180s)
- * - break: 3–15 min (181s..900s, UI label "Break 5–10m")
- * - deep: > 15 min (>= 901s, UI label "Deep Dive 20m+")
+ * Duration thresholds in seconds for Time-Budget filters on Videos & Blogs sections.
+ * - quick: <= 180s (< 3m)
+ * - break: 181s..900s (Break 5–10m)
+ * - deep: >= 901s (Deep Dive 20m+)
  */
 export const TIME_BUDGET_RANGES = {
   quick: { minSeconds: 0, maxSeconds: 180, label: 'Quick <3m' },
@@ -116,4 +115,4 @@ export const TIME_BUDGET_RANGES = {
   deep: { minSeconds: 901, maxSeconds: null, label: 'Deep Dive 20m+' },
 } as const;
 
-export const AUTO_FADE_DAYS = 60;
+export const UNDO_DELETE_WINDOW_MS = 5_000;

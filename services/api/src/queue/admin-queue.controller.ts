@@ -44,7 +44,7 @@ export class AdminQueueController {
       jobId: m.payload.jobId || '',
       itemId: m.payload.itemId || '',
       userId: m.payload.userId || '',
-      sourceType: m.payload.sourceType || 'blog',
+      sourceType: m.payload.sourceType || 'other',
       url: m.payload.url || '',
       attempt: m.retryCount || m.payload.attempt || 0,
       payload: m.payload,

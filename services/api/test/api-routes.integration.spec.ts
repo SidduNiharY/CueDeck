@@ -10,13 +10,10 @@ import { AuthService } from '../src/auth/auth.service';
 import { JwtAuthGuard } from '../src/common/guards/jwt-auth.guard';
 import { ZodValidationPipe } from '../src/common/pipes/zod-validation.pipe';
 import { DatabaseService } from '../src/database/database.service';
-import { HighlightsController } from '../src/highlights/highlights.controller';
-import { HighlightsService } from '../src/highlights/highlights.service';
+import { IdeasController } from '../src/items/ideas.controller';
 import { createItemSchema } from '../src/items/items.dto';
 import { ItemsController } from '../src/items/items.controller';
 import { ItemsService } from '../src/items/items.service';
-import { PlaybackController } from '../src/playback/playback.controller';
-import { PlaybackService } from '../src/playback/playback.service';
 import { AdminQueueController } from '../src/queue/admin-queue.controller';
 import { QueueService } from '../src/queue/queue.service';
 import { RedisService } from '../src/redis/redis.service';
@@ -29,7 +26,7 @@ import { SyncService } from '../src/sync/sync.service';
 import { MetricsService } from '../src/telemetry/metrics.service';
 import { TelemetryController } from '../src/telemetry/telemetry.controller';
 
-describe('CueDeck API Module Integration (DI, Guards, Validation, Controllers, Telemetry)', () => {
+describe('CueDeck v2 API Module Integration (DI, Guards, Validation, Controllers, Telemetry)', () => {
   let moduleRef: TestingModule;
   let accessToken: string;
 
@@ -44,8 +41,14 @@ describe('CueDeck API Module Integration (DI, Guards, Validation, Controllers, T
       sourceType: 'youtube',
       canonicalUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
       originalUrl: 'https://youtu.be/dQw4w9WgXcQ',
+      domain: 'youtube.com',
       title: 'Test Video',
-      status: 'inbox',
+      isIdea: false,
+      ideaStatus: 'saved',
+      ideaPriority: 'medium',
+      ideaNotes: '',
+      ideaChecklist: [],
+      repoUrl: null,
       ingestStatus: 'pending',
     }),
     findAll: jest.fn().mockResolvedValue({
@@ -53,32 +56,18 @@ describe('CueDeck API Module Integration (DI, Guards, Validation, Controllers, T
       nextCursor: null,
       totalCount: 0,
     }),
-    triage: jest.fn().mockResolvedValue({ id: itemId, status: 'queued' }),
-    runAutoFade: jest.fn().mockResolvedValue({ fadedCount: 2, itemIds: [] }),
-    batchTriage: jest.fn().mockResolvedValue({ updatedCount: 1, itemIds: [itemId] }),
-  };
-
-  const highlightsServiceMock = {
-    exportHighlights: jest.fn().mockResolvedValue({
-      format: 'obsidian',
-      filename: 'cuedeck-highlights-obsidian-2027-01-01.md',
-      mimeType: 'text/markdown; charset=utf-8',
-      generatedAt: '2027-01-01T16:00:00.000Z',
-      itemCount: 1,
-      highlightCount: 2,
-      content: '---\nsource: CueDeck\n---\n',
+    restore: jest.fn().mockResolvedValue({
+      id: itemId,
+      title: 'Restored Video',
+      isIdea: true,
     }),
-  };
-
-  const playbackServiceMock = {
-    upsert: jest.fn().mockResolvedValue({
-      id: '990e8400-e29b-41d4-a716-446655440009',
-      itemId,
-      userId,
-      positionSeconds: 420,
-      scrollPercent: 0,
-      completed: false,
-      updatedAt: '2027-01-01T16:00:00.000Z',
+    exportIdeas: jest.fn().mockResolvedValue({
+      format: 'obsidian',
+      filename: 'cuedeck-ideas-obsidian-2027-01-02.md',
+      mimeType: 'text/markdown; charset=utf-8',
+      generatedAt: '2027-01-02T16:00:00.000Z',
+      itemCount: 1,
+      content: '---\nsource: CueDeck\n---\n',
     }),
   };
 
@@ -86,20 +75,23 @@ describe('CueDeck API Module Integration (DI, Guards, Validation, Controllers, T
     search: jest.fn().mockResolvedValue({
       query: 'KEDA',
       engine: 'meilisearch',
-      processingTimeMs: 12,
-      items: [],
-      transcripts: [
+      processingTimeMs: 9,
+      items: [
         {
-          id: `${itemId}_0`,
-          itemId,
+          id: itemId,
           title: 'KEDA Deep Dive',
+          domain: 'youtube.com',
           sourceType: 'youtube',
-          startSec: 872,
-          endSec: 894,
-          text: 'KEDA autoscales Go workers from RabbitMQ depth.',
+          authorName: 'Systems Weekly',
+          canonicalUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+          isIdea: true,
+          ideaStatus: 'building',
+          ideaPriority: 'high',
+          tags: ['keda'],
+          snippet: 'KEDA autoscales Go workers from RabbitMQ depth.',
+          matchedField: 'idea_notes',
         },
       ],
-      highlights: [],
       totalHits: 1,
     }),
   };
@@ -109,7 +101,7 @@ describe('CueDeck API Module Integration (DI, Guards, Validation, Controllers, T
       cursor: 0,
       nextCursor: 5,
       hasMore: false,
-      serverTime: '2027-01-01T16:00:00.000Z',
+      serverTime: '2027-01-02T16:00:00.000Z',
       events: [],
     }),
   };
@@ -141,8 +133,7 @@ describe('CueDeck API Module Integration (DI, Guards, Validation, Controllers, T
         TelemetryController,
         AuthController,
         ItemsController,
-        HighlightsController,
-        PlaybackController,
+        IdeasController,
         SearchController,
         SyncController,
         AdminQueueController,
@@ -162,8 +153,6 @@ describe('CueDeck API Module Integration (DI, Guards, Validation, Controllers, T
         { provide: QueueService, useValue: queueServiceMock },
         { provide: AuthService, useValue: {} },
         { provide: ItemsService, useValue: itemsServiceMock },
-        { provide: HighlightsService, useValue: highlightsServiceMock },
-        { provide: PlaybackService, useValue: playbackServiceMock },
         { provide: SearchService, useValue: searchServiceMock },
         { provide: SyncService, useValue: syncServiceMock },
         { provide: StorageService, useValue: { uploadBuffer: jest.fn() } },
@@ -239,7 +228,7 @@ describe('CueDeck API Module Integration (DI, Guards, Validation, Controllers, T
     });
   });
 
-  it('validates DTOs via ZodValidationPipe and delegates across Items, Playback, Highlights, Search, Sync & Admin DLQ controllers', async () => {
+  it('validates DTOs via ZodValidationPipe and delegates across Items, Restore, Ideas Export, Search, Sync & Admin DLQ controllers', async () => {
     const pipe = new ZodValidationPipe(createItemSchema);
     expect(() => pipe.transform({ url: 'not-a-valid-url' })).toThrow(
       BadRequestException,
@@ -252,23 +241,23 @@ describe('CueDeck API Module Integration (DI, Guards, Validation, Controllers, T
     );
     expect(created.id).toBe(itemId);
 
-    const playbackCtrl = moduleRef.get(PlaybackController);
-    const progress = await playbackCtrl.upsertItemProgress(authUser, itemId, {
-      positionSeconds: 420,
-    });
-    expect(progress.positionSeconds).toBe(420);
+    const restored = await itemsCtrl.restore(authUser, { id: itemId });
+    expect(restored.id).toBe(itemId);
 
-    const hlCtrl = moduleRef.get(HighlightsController);
-    const exported = await hlCtrl.export(authUser, { format: 'obsidian' });
+    const ideasCtrl = moduleRef.get(IdeasController);
+    const exported = await ideasCtrl.exportIdeas(authUser, {
+      format: 'obsidian',
+    });
     expect(exported.format).toBe('obsidian');
+    expect(exported.itemCount).toBe(1);
 
     const searchCtrl = moduleRef.get(SearchController);
     const searchRes = await searchCtrl.search(authUser, {
       q: 'KEDA',
-      type: 'all',
+      section: 'ideas',
       limit: 20,
     });
-    expect(searchRes.transcripts[0].startSec).toBe(872);
+    expect(searchRes.items[0].matchedField).toBe('idea_notes');
 
     const syncCtrl = moduleRef.get(SyncController);
     const delta = await syncCtrl.getDelta(authUser, { cursor: 0, limit: 100 });

@@ -11,31 +11,37 @@ import {
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import type { ItemStatus, SourceType } from '@cuedeck/types';
+import * as Haptics from 'expo-haptics';
+import { getSectionForSourceType } from '@cuedeck/types';
 import { MediaCard } from '../../src/components/MediaCard';
 import { QuickAddModal } from '../../src/components/QuickAddModal';
-import { SnoozeModal } from '../../src/components/SnoozeModal';
 import { SyncStatusPill } from '../../src/components/SyncStatusPill';
 import { useCueDeckStore } from '../../src/store/cuedeckStore';
-import type { MobileMediaItem } from '../../src/types/mobile';
+import type { DeckSection, MobileMediaItem } from '../../src/types/mobile';
+import {
+  computeTimeBudgetCounts,
+  filterByTimeBudget,
+  TIME_BUDGET_SEGMENTS,
+  type TimeBudgetOption,
+} from '../../src/utils/timeBudget';
 
-type TriageTab = 'inbox' | 'snoozed' | 'archived';
-type PlatformFilter = 'all' | SourceType;
-
-const PLATFORM_CHIPS: ReadonlyArray<{ key: PlatformFilter; label: string }> = [
-  { key: 'all', label: 'All' },
-  { key: 'youtube', label: 'YouTube' },
-  { key: 'youtube_short', label: 'Shorts' },
-  { key: 'blog', label: 'Blogs' },
-  { key: 'linkedin', label: 'LinkedIn' },
-  { key: 'x', label: 'X' },
+const SECTION_TABS: ReadonlyArray<{
+  key: DeckSection;
+  label: string;
+  icon: string;
+}> = [
+  { key: 'videos', label: 'Videos', icon: 'play-circle-outline' },
+  { key: 'blogs', label: 'Blogs', icon: 'document-text-outline' },
+  { key: 'linkedin', label: 'LinkedIn', icon: 'briefcase-outline' },
+  { key: 'x', label: 'X', icon: 'chatbubble-ellipses-outline' },
+  { key: 'other', label: 'Other', icon: 'link-outline' },
 ];
 
-export default function InboxScreen() {
+export default function SectionsDeckScreen() {
   const router = useRouter();
   const {
     items,
-    highlights,
+    projects,
     palette,
     themeMode,
     syncStatus,
@@ -43,65 +49,59 @@ export default function InboxScreen() {
     isRefreshing,
     toggleTheme,
     captureItem,
-    updateItemStatus,
-    snoozeItem,
+    toggleIdea,
+    doneAndDeleteItem,
     refreshLibrary,
   } = useCueDeckStore();
 
-  const [triageTab, setTriageTab] = useState<TriageTab>('inbox');
-  const [platformFilter, setPlatformFilter] = useState<PlatformFilter>('all');
+  const [activeSection, setActiveSection] = useState<DeckSection>('videos');
+  const [timeBudget, setTimeBudget] = useState<TimeBudgetOption>('all');
   const [quickAddOpen, setQuickAddOpen] = useState(false);
-  const [snoozeTarget, setSnoozeTarget] = useState<MobileMediaItem | null>(null);
 
-  const counts = useMemo(() => {
-    let inbox = 0;
-    let snoozed = 0;
-    let archived = 0;
+  const sectionCounts = useMemo(() => {
+    const counts: Record<DeckSection, number> = {
+      videos: 0,
+      blogs: 0,
+      linkedin: 0,
+      x: 0,
+      other: 0,
+    };
     for (const item of items) {
-      if (item.status === 'inbox' || item.status === 'queued') inbox += 1;
-      else if (item.status === 'snoozed') snoozed += 1;
-      else if (item.status === 'archived' || item.status === 'cold') archived += 1;
+      const sec = getSectionForSourceType(item.sourceType);
+      counts[sec] += 1;
     }
-    return { inbox, snoozed, archived };
+    return counts;
   }, [items]);
 
-  const highlightCountByItem = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const hl of highlights) {
-      map.set(hl.itemId, (map.get(hl.itemId) ?? 0) + 1);
-    }
-    return map;
-  }, [highlights]);
+  const sectionItems = useMemo(
+    () =>
+      items.filter(
+        (item) => getSectionForSourceType(item.sourceType) === activeSection,
+      ),
+    [items, activeSection],
+  );
+
+  const supportsTimeBudget =
+    activeSection === 'videos' || activeSection === 'blogs';
+
+  const budgetCounts = useMemo(
+    () => computeTimeBudgetCounts(sectionItems),
+    [sectionItems],
+  );
 
   const visibleItems = useMemo(() => {
-    return items.filter((item) => {
-      const matchesStatus =
-        triageTab === 'inbox'
-          ? item.status === 'inbox' || item.status === 'queued'
-          : triageTab === 'snoozed'
-            ? item.status === 'snoozed'
-            : item.status === 'archived' || item.status === 'cold';
-      if (!matchesStatus) return false;
-      if (platformFilter !== 'all' && item.sourceType !== platformFilter) {
-        return false;
-      }
-      return true;
-    });
-  }, [items, triageTab, platformFilter]);
+    if (!supportsTimeBudget) return sectionItems;
+    return filterByTimeBudget(sectionItems, timeBudget);
+  }, [sectionItems, supportsTimeBudget, timeBudget]);
 
-  const handleOpenItem = (item: MobileMediaItem) => {
+  const handleSelectSection = (sec: DeckSection) => {
+    setActiveSection(sec);
+    setTimeBudget('all');
+    void Haptics.selectionAsync().catch(() => {});
+  };
+
+  const handleOpenIdeaPanel = (item: MobileMediaItem) => {
     router.push(`/item/${item.id}`);
-  };
-
-  const handleToggleQueue = (item: MobileMediaItem) => {
-    const nextStatus: ItemStatus = item.status === 'queued' ? 'inbox' : 'queued';
-    void updateItemStatus(item.id, nextStatus);
-  };
-
-  const handleArchive = (item: MobileMediaItem) => {
-    const nextStatus: ItemStatus =
-      item.status === 'archived' || item.status === 'cold' ? 'inbox' : 'archived';
-    void updateItemStatus(item.id, nextStatus);
   };
 
   return (
@@ -115,7 +115,7 @@ export default function InboxScreen() {
           <View
             style={[styles.brandBadge, { backgroundColor: palette.ink.accent }]}
           >
-            <Ionicons name="bookmark" size={14} color="#FAF8F4" />
+            <Ionicons name="layers" size={14} color="#FAF8F4" />
           </View>
           <Text style={[styles.brandTitle, { color: palette.ink.primary }]}>
             CueDeck
@@ -150,7 +150,7 @@ export default function InboxScreen() {
           <Pressable
             onPress={toggleTheme}
             accessibilityRole="button"
-            accessibilityLabel="Toggle Light and Dark Theme"
+            accessibilityLabel="Toggle Warm Paper and Obsidian Ink Theme"
             style={[
               styles.iconButton,
               {
@@ -168,82 +168,24 @@ export default function InboxScreen() {
         </View>
       </View>
 
-      {/* Triage Segmented Control */}
+      {/* Dedicated Content Section Switcher (Videos / Blogs / LinkedIn / X / Other) */}
       <View style={styles.controlsWrap}>
-        <View
-          style={[
-            styles.segmentedTrack,
-            {
-              backgroundColor: palette.bg.muted,
-              borderColor: palette.border.hairline,
-            },
-          ]}
-        >
-          {(
-            [
-              { key: 'inbox', label: 'Inbox', count: counts.inbox },
-              { key: 'snoozed', label: 'Snoozed', count: counts.snoozed },
-              { key: 'archived', label: 'Archived', count: counts.archived },
-            ] as const
-          ).map((tab) => {
-            const active = triageTab === tab.key;
-            return (
-              <Pressable
-                key={tab.key}
-                onPress={() => setTriageTab(tab.key)}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: active }}
-                style={[
-                  styles.segmentBtn,
-                  active && {
-                    backgroundColor: palette.bg.surface,
-                    borderColor: palette.border.hairline,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.segmentLabel,
-                    {
-                      color: active
-                        ? palette.ink.primary
-                        : palette.ink.secondary,
-                    },
-                  ]}
-                >
-                  {tab.label}
-                </Text>
-                <Text
-                  style={[
-                    styles.segmentCount,
-                    {
-                      color: active
-                        ? palette.ink.accent
-                        : palette.ink.tertiary,
-                    },
-                  ]}
-                >
-                  {tab.count}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        {/* Platform filter strip */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filterStrip}
+          contentContainerStyle={styles.sectionStrip}
         >
-          {PLATFORM_CHIPS.map((chip) => {
-            const active = platformFilter === chip.key;
+          {SECTION_TABS.map((tab) => {
+            const active = activeSection === tab.key;
+            const count = sectionCounts[tab.key];
             return (
               <Pressable
-                key={chip.key}
-                onPress={() => setPlatformFilter(chip.key)}
+                key={tab.key}
+                onPress={() => handleSelectSection(tab.key)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
                 style={[
-                  styles.filterChip,
+                  styles.sectionPill,
                   {
                     backgroundColor: active
                       ? palette.ink.primary
@@ -254,25 +196,99 @@ export default function InboxScreen() {
                   },
                 ]}
               >
+                <Ionicons
+                  name={tab.icon}
+                  size={14}
+                  color={active ? palette.ink.inverse : palette.ink.secondary}
+                />
                 <Text
                   style={[
-                    styles.filterChipText,
+                    styles.sectionLabel,
                     {
-                      color: active
-                        ? palette.ink.inverse
-                        : palette.ink.secondary,
+                      color: active ? palette.ink.inverse : palette.ink.primary,
                     },
                   ]}
                 >
-                  {chip.label}
+                  {tab.label}
+                </Text>
+                <Text
+                  style={[
+                    styles.sectionCount,
+                    {
+                      color: active
+                        ? palette.ink.inverse
+                        : palette.ink.tertiary,
+                      opacity: active ? 0.8 : 1,
+                    },
+                  ]}
+                >
+                  {count}
                 </Text>
               </Pressable>
             );
           })}
         </ScrollView>
+
+        {/* Time-Budget Pills on Videos & Blogs */}
+        {supportsTimeBudget ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.budgetStrip}
+          >
+            {TIME_BUDGET_SEGMENTS.map((seg) => {
+              const active = timeBudget === seg.key;
+              return (
+                <Pressable
+                  key={seg.key}
+                  onPress={() => {
+                    setTimeBudget(seg.key);
+                    void Haptics.selectionAsync().catch(() => {});
+                  }}
+                  style={[
+                    styles.budgetChip,
+                    {
+                      backgroundColor: active
+                        ? palette.ink.accentSoft
+                        : palette.bg.muted,
+                      borderColor: active
+                        ? palette.ink.accent
+                        : palette.border.hairline,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.budgetText,
+                      {
+                        color: active
+                          ? palette.ink.accent
+                          : palette.ink.secondary,
+                      },
+                    ]}
+                  >
+                    {seg.label}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.budgetCount,
+                      {
+                        color: active
+                          ? palette.ink.accent
+                          : palette.ink.tertiary,
+                      },
+                    ]}
+                  >
+                    {budgetCounts[seg.key]}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        ) : null}
       </View>
 
-      {/* Editorial Feed */}
+      {/* Visual Link Deck */}
       <FlatList
         data={visibleItems}
         keyExtractor={(item) => item.id}
@@ -289,11 +305,9 @@ export default function InboxScreen() {
           <MediaCard
             item={item}
             palette={palette}
-            highlightsCount={highlightCountByItem.get(item.id) ?? 0}
-            onOpen={handleOpenItem}
-            onToggleQueue={handleToggleQueue}
-            onArchive={handleArchive}
-            onSnooze={setSnoozeTarget}
+            onOpenIdeaPanel={handleOpenIdeaPanel}
+            onToggleIdea={(target) => void toggleIdea(target.id)}
+            onDoneAndDelete={(target) => void doneAndDeleteItem(target.id)}
           />
         )}
         ListEmptyComponent={
@@ -312,11 +326,11 @@ export default function InboxScreen() {
               color={palette.ink.tertiary}
             />
             <Text style={[styles.emptyTitle, { color: palette.ink.primary }]}>
-              Quiet Studio Clear
+              Section Clear
             </Text>
             <Text style={[styles.emptySub, { color: palette.ink.secondary }]}>
-              No items match this filter. Share any YouTube, LinkedIn, X, or
-              blog link from another app or tap + to capture.
+              No links in this section yet. Share from any app or tap + to add
+              a link — CueDeck auto-sorts it cleanly.
             </Text>
           </View>
         }
@@ -326,7 +340,7 @@ export default function InboxScreen() {
       <Pressable
         onPress={() => setQuickAddOpen(true)}
         accessibilityRole="button"
-        accessibilityLabel="Quick Capture Link"
+        accessibilityLabel="Quick Save Link"
         style={({ pressed }) => [
           styles.fab,
           {
@@ -341,21 +355,13 @@ export default function InboxScreen() {
       <QuickAddModal
         visible={quickAddOpen}
         palette={palette}
+        projects={projects}
         onClose={() => setQuickAddOpen(false)}
-        onSubmit={async ({ url, title, status, tags }) => {
-          await captureItem({ url, title, status, tags });
-        }}
-      />
-
-      <SnoozeModal
-        visible={Boolean(snoozeTarget)}
-        itemTitle={snoozeTarget?.title}
-        palette={palette}
-        onClose={() => setSnoozeTarget(null)}
-        onSelectSnooze={(iso) => {
-          if (snoozeTarget) {
-            void snoozeItem(snoozeTarget.id, iso);
-          }
+        onSubmit={async (payload) => {
+          const saved = await captureItem(payload);
+          const nextSection = getSectionForSourceType(saved.item.sourceType);
+          setActiveSection(nextSection);
+          setTimeBudget('all');
         }}
       />
     </SafeAreaView>
@@ -405,50 +411,52 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   controlsWrap: {
-    paddingHorizontal: 16,
-    gap: 10,
+    gap: 9,
     paddingBottom: 10,
   },
-  segmentedTrack: {
-    flexDirection: 'row',
-    padding: 3,
-    borderRadius: 10,
-    borderWidth: 1,
-    gap: 3,
+  sectionStrip: {
+    paddingHorizontal: 16,
+    gap: 8,
   },
-  segmentBtn: {
-    flex: 1,
-    minHeight: 36,
-    borderRadius: 7,
-    borderWidth: 1,
-    borderColor: 'transparent',
+  sectionPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
     gap: 6,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
   },
-  segmentLabel: {
+  sectionLabel: {
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: '700',
   },
-  segmentCount: {
+  sectionCount: {
     fontSize: 11.5,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
   },
-  filterStrip: {
+  budgetStrip: {
+    paddingHorizontal: 16,
     gap: 7,
-    paddingRight: 12,
   },
-  filterChip: {
-    paddingHorizontal: 12,
+  budgetChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 999,
     borderWidth: 1,
   },
-  filterChipText: {
+  budgetText: {
     fontSize: 12,
     fontWeight: '600',
+  },
+  budgetCount: {
+    fontSize: 11,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   feedContent: {
     paddingHorizontal: 16,

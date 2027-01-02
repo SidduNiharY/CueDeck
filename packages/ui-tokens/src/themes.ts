@@ -3,11 +3,18 @@ export type ThemeMode = 'light' | 'dark';
 export type PlatformTokenKey =
   | 'youtube'
   | 'youtube_short'
+  | 'blog'
   | 'linkedin'
   | 'x'
-  | 'blog';
+  | 'other';
 
-export type HighlightSwatchKey = 'amber' | 'emerald' | 'sky' | 'rose' | 'violet';
+export type IdeaStatusTokenKey =
+  | 'saved'
+  | 'planned'
+  | 'building'
+  | 'implemented';
+
+export type IdeaPriorityTokenKey = 'low' | 'medium' | 'high';
 
 export interface SurfaceTokens {
   canvas: string;
@@ -40,7 +47,7 @@ export interface PlatformAccentToken {
   text: string;
 }
 
-export interface HighlightSwatchToken {
+export interface IdeaAccentToken {
   label: string;
   bg: string;
   bgHover: string;
@@ -63,7 +70,8 @@ export interface ThemePalette {
   surface: SurfaceTokens;
   ink: InkTokens;
   platforms: Record<PlatformTokenKey, PlatformAccentToken>;
-  highlights: Record<HighlightSwatchKey, HighlightSwatchToken>;
+  ideaStatus: Record<IdeaStatusTokenKey, IdeaAccentToken>;
+  ideaPriority: Record<IdeaPriorityTokenKey, IdeaAccentToken>;
   status: StatusTokens;
   shadow: {
     sm: string;
@@ -89,7 +97,7 @@ export const lightTheme: ThemePalette = {
     overlay: 'rgba(23, 22, 20, 0.44)',
     borderHairline: '#E6E0D6',
     borderStrong: '#D3CBBF',
-    focusRing: 'rgba(29, 95, 214, 0.32)',
+    focusRing: 'rgba(194, 65, 12, 0.30)',
   },
   ink: {
     primary: '#171614',
@@ -97,8 +105,8 @@ export const lightTheme: ThemePalette = {
     muted: '#7A746A',
     subtle: '#A39C91',
     inverse: '#FAF8F5',
-    accent: '#1D5FD6',
-    accentHover: '#164DB3',
+    accent: '#C2410C',
+    accentHover: '#9A3412',
   },
   platforms: {
     youtube: {
@@ -110,12 +118,20 @@ export const lightTheme: ThemePalette = {
       text: '#B91C1C',
     },
     youtube_short: {
-      label: 'YouTube Shorts',
+      label: 'Short',
       shortLabel: 'Short',
       solid: '#E11D48',
       softBg: 'rgba(225, 29, 72, 0.08)',
       border: 'rgba(225, 29, 72, 0.22)',
       text: '#BE123C',
+    },
+    blog: {
+      label: 'Blog',
+      shortLabel: 'Blog',
+      solid: '#0F766E',
+      softBg: 'rgba(15, 118, 110, 0.08)',
+      border: 'rgba(15, 118, 110, 0.22)',
+      text: '#0F635D',
     },
     linkedin: {
       label: 'LinkedIn',
@@ -133,60 +149,80 @@ export const lightTheme: ThemePalette = {
       border: 'rgba(23, 22, 20, 0.18)',
       text: '#171614',
     },
-    blog: {
-      label: 'Article',
-      shortLabel: 'Blog',
-      solid: '#0F766E',
-      softBg: 'rgba(15, 118, 110, 0.08)',
-      border: 'rgba(15, 118, 110, 0.22)',
-      text: '#0F635D',
+    other: {
+      label: 'Link',
+      shortLabel: 'Link',
+      solid: '#57534E',
+      softBg: 'rgba(87, 83, 78, 0.08)',
+      border: 'rgba(87, 83, 78, 0.20)',
+      text: '#44403C',
     },
   },
-  highlights: {
-    amber: {
-      label: 'Amber',
-      bg: 'rgba(245, 158, 11, 0.18)',
-      bgHover: 'rgba(245, 158, 11, 0.28)',
-      border: 'rgba(217, 119, 6, 0.42)',
-      text: '#92400E',
-      dot: '#D97706',
-      solid: '#F59E0B',
+  ideaStatus: {
+    saved: {
+      label: 'Saved',
+      bg: 'rgba(120, 113, 108, 0.12)',
+      bgHover: 'rgba(120, 113, 108, 0.20)',
+      border: 'rgba(120, 113, 108, 0.30)',
+      text: '#44403C',
+      dot: '#78716C',
+      solid: '#57534E',
     },
-    emerald: {
-      label: 'Emerald',
-      bg: 'rgba(16, 185, 129, 0.16)',
-      bgHover: 'rgba(16, 185, 129, 0.26)',
-      border: 'rgba(5, 150, 105, 0.40)',
-      text: '#065F46',
-      dot: '#059669',
-      solid: '#10B981',
-    },
-    sky: {
-      label: 'Sky',
-      bg: 'rgba(14, 165, 233, 0.16)',
-      bgHover: 'rgba(14, 165, 233, 0.26)',
-      border: 'rgba(2, 132, 199, 0.40)',
+    planned: {
+      label: 'Planned',
+      bg: 'rgba(2, 132, 199, 0.12)',
+      bgHover: 'rgba(2, 132, 199, 0.20)',
+      border: 'rgba(2, 132, 199, 0.32)',
       text: '#075985',
       dot: '#0284C7',
       solid: '#0EA5E9',
     },
-    rose: {
-      label: 'Rose',
-      bg: 'rgba(244, 63, 94, 0.15)',
-      bgHover: 'rgba(244, 63, 94, 0.24)',
-      border: 'rgba(225, 29, 72, 0.38)',
+    building: {
+      label: 'Building',
+      bg: 'rgba(217, 119, 6, 0.14)',
+      bgHover: 'rgba(217, 119, 6, 0.22)',
+      border: 'rgba(217, 119, 6, 0.36)',
+      text: '#92400E',
+      dot: '#D97706',
+      solid: '#F59E0B',
+    },
+    implemented: {
+      label: 'Implemented',
+      bg: 'rgba(5, 150, 105, 0.13)',
+      bgHover: 'rgba(5, 150, 105, 0.22)',
+      border: 'rgba(5, 150, 105, 0.34)',
+      text: '#065F46',
+      dot: '#059669',
+      solid: '#10B981',
+    },
+  },
+  ideaPriority: {
+    low: {
+      label: 'Low',
+      bg: 'rgba(120, 113, 108, 0.10)',
+      bgHover: 'rgba(120, 113, 108, 0.18)',
+      border: 'rgba(120, 113, 108, 0.24)',
+      text: '#57534E',
+      dot: '#A8A29E',
+      solid: '#78716C',
+    },
+    medium: {
+      label: 'Medium',
+      bg: 'rgba(217, 119, 6, 0.12)',
+      bgHover: 'rgba(217, 119, 6, 0.20)',
+      border: 'rgba(217, 119, 6, 0.32)',
+      text: '#92400E',
+      dot: '#D97706',
+      solid: '#F59E0B',
+    },
+    high: {
+      label: 'High',
+      bg: 'rgba(225, 29, 72, 0.12)',
+      bgHover: 'rgba(225, 29, 72, 0.20)',
+      border: 'rgba(225, 29, 72, 0.34)',
       text: '#9F1239',
       dot: '#E11D48',
       solid: '#F43F5E',
-    },
-    violet: {
-      label: 'Violet',
-      bg: 'rgba(139, 92, 246, 0.16)',
-      bgHover: 'rgba(139, 92, 246, 0.25)',
-      border: 'rgba(124, 58, 237, 0.38)',
-      text: '#5B21B6',
-      dot: '#7C3AED',
-      solid: '#8B5CF6',
     },
   },
   status: {
@@ -239,7 +275,7 @@ export const darkTheme: ThemePalette = {
     overlay: 'rgba(0, 0, 0, 0.68)',
     borderHairline: '#242830',
     borderStrong: '#343A46',
-    focusRing: 'rgba(91, 141, 239, 0.42)',
+    focusRing: 'rgba(234, 122, 69, 0.42)',
   },
   ink: {
     primary: '#F3F2EE',
@@ -247,8 +283,8 @@ export const darkTheme: ThemePalette = {
     muted: '#827E77',
     subtle: '#595650',
     inverse: '#0D0E10',
-    accent: '#5B8DEF',
-    accentHover: '#74A0F5',
+    accent: '#EA7A45',
+    accentHover: '#F59364',
   },
   platforms: {
     youtube: {
@@ -260,12 +296,20 @@ export const darkTheme: ThemePalette = {
       text: '#FCA5A5',
     },
     youtube_short: {
-      label: 'YouTube Shorts',
+      label: 'Short',
       shortLabel: 'Short',
       solid: '#FB7185',
       softBg: 'rgba(244, 63, 94, 0.14)',
       border: 'rgba(244, 63, 94, 0.30)',
       text: '#FDA4AF',
+    },
+    blog: {
+      label: 'Blog',
+      shortLabel: 'Blog',
+      solid: '#2DD4BF',
+      softBg: 'rgba(45, 212, 191, 0.13)',
+      border: 'rgba(45, 212, 191, 0.28)',
+      text: '#5EEAD4',
     },
     linkedin: {
       label: 'LinkedIn',
@@ -283,60 +327,80 @@ export const darkTheme: ThemePalette = {
       border: 'rgba(243, 242, 238, 0.22)',
       text: '#F3F2EE',
     },
-    blog: {
-      label: 'Article',
-      shortLabel: 'Blog',
-      solid: '#2DD4BF',
-      softBg: 'rgba(45, 212, 191, 0.13)',
-      border: 'rgba(45, 212, 191, 0.28)',
-      text: '#5EEAD4',
+    other: {
+      label: 'Link',
+      shortLabel: 'Link',
+      solid: '#A8A29E',
+      softBg: 'rgba(168, 162, 158, 0.14)',
+      border: 'rgba(168, 162, 158, 0.28)',
+      text: '#D6D3D1',
     },
   },
-  highlights: {
-    amber: {
-      label: 'Amber',
-      bg: 'rgba(245, 158, 11, 0.20)',
-      bgHover: 'rgba(245, 158, 11, 0.30)',
-      border: 'rgba(251, 191, 36, 0.42)',
-      text: '#FDE68A',
-      dot: '#FBBF24',
-      solid: '#F59E0B',
+  ideaStatus: {
+    saved: {
+      label: 'Saved',
+      bg: 'rgba(168, 162, 158, 0.14)',
+      bgHover: 'rgba(168, 162, 158, 0.22)',
+      border: 'rgba(168, 162, 158, 0.30)',
+      text: '#D6D3D1',
+      dot: '#A8A29E',
+      solid: '#78716C',
     },
-    emerald: {
-      label: 'Emerald',
-      bg: 'rgba(16, 185, 129, 0.18)',
-      bgHover: 'rgba(16, 185, 129, 0.28)',
-      border: 'rgba(52, 211, 153, 0.40)',
-      text: '#A7F3D0',
-      dot: '#34D399',
-      solid: '#10B981',
-    },
-    sky: {
-      label: 'Sky',
-      bg: 'rgba(14, 165, 233, 0.18)',
-      bgHover: 'rgba(14, 165, 233, 0.28)',
-      border: 'rgba(56, 189, 248, 0.40)',
+    planned: {
+      label: 'Planned',
+      bg: 'rgba(56, 189, 248, 0.16)',
+      bgHover: 'rgba(56, 189, 248, 0.24)',
+      border: 'rgba(56, 189, 248, 0.36)',
       text: '#BAE6FD',
       dot: '#38BDF8',
       solid: '#0EA5E9',
     },
-    rose: {
-      label: 'Rose',
-      bg: 'rgba(244, 63, 94, 0.18)',
-      bgHover: 'rgba(244, 63, 94, 0.28)',
+    building: {
+      label: 'Building',
+      bg: 'rgba(251, 191, 36, 0.16)',
+      bgHover: 'rgba(251, 191, 36, 0.26)',
+      border: 'rgba(251, 191, 36, 0.38)',
+      text: '#FDE68A',
+      dot: '#FBBF24',
+      solid: '#F59E0B',
+    },
+    implemented: {
+      label: 'Implemented',
+      bg: 'rgba(52, 211, 153, 0.16)',
+      bgHover: 'rgba(52, 211, 153, 0.26)',
+      border: 'rgba(52, 211, 153, 0.38)',
+      text: '#A7F3D0',
+      dot: '#34D399',
+      solid: '#10B981',
+    },
+  },
+  ideaPriority: {
+    low: {
+      label: 'Low',
+      bg: 'rgba(168, 162, 158, 0.12)',
+      bgHover: 'rgba(168, 162, 158, 0.20)',
+      border: 'rgba(168, 162, 158, 0.26)',
+      text: '#A8A29E',
+      dot: '#78716C',
+      solid: '#78716C',
+    },
+    medium: {
+      label: 'Medium',
+      bg: 'rgba(251, 191, 36, 0.16)',
+      bgHover: 'rgba(251, 191, 36, 0.24)',
+      border: 'rgba(251, 191, 36, 0.36)',
+      text: '#FDE68A',
+      dot: '#FBBF24',
+      solid: '#F59E0B',
+    },
+    high: {
+      label: 'High',
+      bg: 'rgba(251, 113, 133, 0.18)',
+      bgHover: 'rgba(251, 113, 133, 0.28)',
       border: 'rgba(251, 113, 133, 0.40)',
       text: '#FECDD3',
       dot: '#FB7185',
       solid: '#F43F5E',
-    },
-    violet: {
-      label: 'Violet',
-      bg: 'rgba(139, 92, 246, 0.20)',
-      bgHover: 'rgba(139, 92, 246, 0.30)',
-      border: 'rgba(167, 139, 250, 0.40)',
-      text: '#DDD6FE',
-      dot: '#A78BFA',
-      solid: '#8B5CF6',
     },
   },
   status: {

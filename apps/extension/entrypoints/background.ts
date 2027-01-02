@@ -12,8 +12,9 @@ import type {
 } from '@/src/types';
 
 const MENU_SAVE_PAGE = 'cuedeck-save-page';
+const MENU_SAVE_IDEA = 'cuedeck-save-idea';
 const MENU_SAVE_LINK = 'cuedeck-save-link';
-const MENU_SAVE_SELECTION = 'cuedeck-save-selection';
+const MENU_SAVE_EXCERPT = 'cuedeck-save-excerpt';
 const FLUSH_ALARM_NAME = 'cuedeck-flush-offline-queue';
 
 const BADGE_EMERALD = '#059669';
@@ -40,17 +41,22 @@ function registerContextMenus(): void {
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({
       id: MENU_SAVE_PAGE,
-      title: 'Save page to CueDeck',
+      title: 'Save link to CueDeck',
       contexts: ['page'],
     });
     chrome.contextMenus.create({
+      id: MENU_SAVE_IDEA,
+      title: 'Save as Idea to Build in CueDeck',
+      contexts: ['page', 'link'],
+    });
+    chrome.contextMenus.create({
       id: MENU_SAVE_LINK,
-      title: 'Save link to CueDeck',
+      title: 'Save target link to CueDeck',
       contexts: ['link'],
     });
     chrome.contextMenus.create({
-      id: MENU_SAVE_SELECTION,
-      title: 'Save highlight & page to CueDeck',
+      id: MENU_SAVE_EXCERPT,
+      title: 'Save link + excerpt backup to CueDeck',
       contexts: ['selection'],
     });
   });
@@ -75,7 +81,7 @@ async function captureActiveTab(
       return response.capture;
     }
   } catch {
-    // Content script not injected yet on already-open tabs — try minimal fallback
+    // Content script not injected yet on already-open tabs — use lightweight fallback
   }
 
   return buildFallbackCapture(fallbackUrl, tab.title, selectedText);
@@ -95,7 +101,7 @@ async function handleSaveResultFeedback(result: SaveResultPayload): Promise<void
 
 async function quickSaveTab(
   tab: chrome.tabs.Tab | undefined,
-  opts: { linkUrl?: string; selectedText?: string } = {},
+  opts: { linkUrl?: string; selectedText?: string; isIdea?: boolean } = {},
 ): Promise<SaveResultPayload> {
   if (!tab?.url && !opts.linkUrl) {
     flashBadge('!', BADGE_ROSE, 2800);
@@ -107,7 +113,8 @@ async function quickSaveTab(
     : await captureActiveTab(tab!, opts.selectedText);
 
   const result = await saveCaptureWithOfflineQueue(capture, {
-    captureSnapshot: true,
+    isIdea: opts.isIdea,
+    saveExcerptBackup: true,
   });
   await handleSaveResultFeedback(result);
   return result;
@@ -124,15 +131,21 @@ export default defineBackground(() => {
     void flushOfflineQueue().catch(() => {});
   });
 
-  // Periodic offline queue flush via @cuedeck/sync
   chrome.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === FLUSH_ALARM_NAME) {
       void flushOfflineQueue().catch(() => {});
     }
   });
 
-  // Right-click context menu handler
   chrome.contextMenus.onClicked.addListener((info, tab) => {
+    if (info.menuItemId === MENU_SAVE_IDEA) {
+      void quickSaveTab(tab, {
+        linkUrl: info.linkUrl,
+        selectedText: info.selectionText,
+        isIdea: true,
+      });
+      return;
+    }
     if (info.menuItemId === MENU_SAVE_LINK && info.linkUrl) {
       void quickSaveTab(tab, {
         linkUrl: info.linkUrl,
@@ -140,7 +153,7 @@ export default defineBackground(() => {
       });
       return;
     }
-    if (info.menuItemId === MENU_SAVE_SELECTION) {
+    if (info.menuItemId === MENU_SAVE_EXCERPT) {
       void quickSaveTab(tab, { selectedText: info.selectionText });
       return;
     }
@@ -149,7 +162,6 @@ export default defineBackground(() => {
     }
   });
 
-  // Keyboard shortcut handler (Alt+Shift+S)
   chrome.commands.onCommand.addListener(async (command) => {
     if (command !== 'quick-save-page') return;
     const [activeTab] = await chrome.tabs.query({
@@ -159,7 +171,6 @@ export default defineBackground(() => {
     await quickSaveTab(activeTab);
   });
 
-  // Runtime message handler for popup
   chrome.runtime.onMessage.addListener(
     (rawMessage: unknown, _sender, sendResponse) => {
       if (!rawMessage || typeof rawMessage !== 'object') return false;
@@ -168,9 +179,12 @@ export default defineBackground(() => {
       if (message.type === 'CUEDECK_QUICK_SAVE') {
         void saveCaptureWithOfflineQueue(message.capture, {
           titleOverride: message.titleOverride,
+          isIdea: message.isIdea,
+          ideaPriority: message.ideaPriority,
+          ideaNotes: message.ideaNotes,
           collectionIds: message.collectionIds,
           tagNames: message.tagNames,
-          captureSnapshot: message.captureSnapshot,
+          saveExcerptBackup: message.saveExcerptBackup,
         })
           .then(async (res) => {
             await handleSaveResultFeedback(res);

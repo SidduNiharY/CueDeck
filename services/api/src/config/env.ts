@@ -21,7 +21,6 @@ export interface AppConfig {
   otelExporterEndpoint: string;
   rateLimitWindowSec: number;
   rateLimitMaxRequests: number;
-  autoFadeDays: number;
 }
 
 export function loadConfig(): AppConfig {
@@ -77,6 +76,5 @@ export function loadConfig(): AppConfig {
       process.env.RATE_LIMIT_MAX_REQUESTS || '300',
       10,
     ),
-    autoFadeDays: parseInt(process.env.AUTO_FADE_DAYS || '60', 10),
   };
 }

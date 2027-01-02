@@ -3,12 +3,7 @@ import { and, asc, eq, gt } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service';
 import { syncEvents } from '../database/schema';
 
-export type SyncEntityType =
-  | 'media_item'
-  | 'highlight'
-  | 'playback_progress'
-  | 'collection'
-  | 'tag';
+export type SyncEntityType = 'media_item' | 'collection' | 'tag';
 
 export type SyncAction = 'created' | 'updated' | 'enriched' | 'deleted';
 

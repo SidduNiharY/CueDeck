@@ -1,4 +1,3 @@
-import { BadRequestException } from '@nestjs/common';
 import { DatabaseService } from '../src/database/database.service';
 import { ItemsService } from '../src/items/items.service';
 import { QueueService } from '../src/queue/queue.service';
@@ -21,6 +20,7 @@ function makeChain(result: unknown) {
     'set',
     'returning',
     'onConflictDoNothing',
+    'onConflictDoUpdate',
   ];
   for (const m of methods) {
     chain[m] = jest.fn(() => chain);
@@ -30,10 +30,10 @@ function makeChain(result: unknown) {
   return chain;
 }
 
-describe('ItemsService — Ingestion, Time-Budget Filtering, Triage & Auto-Fade', () => {
+describe('ItemsService (v2) — Ingestion, Section/Time-Budget Filters, Ideas CRUD, Done & Delete + Undo, Export', () => {
   const userId = '550e8400-e29b-41d4-a716-446655440000';
   const itemId = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
-  const now = new Date('2027-01-01T12:00:00.000Z');
+  const now = new Date('2027-01-02T12:00:00.000Z');
 
   const baseRow = {
     id: itemId,
@@ -41,21 +41,25 @@ describe('ItemsService — Ingestion, Time-Budget Filtering, Triage & Auto-Fade'
     sourceType: 'linkedin' as const,
     canonicalUrl: 'https://www.linkedin.com/posts/devon-obs',
     originalUrl: 'https://www.linkedin.com/posts/devon-obs?utm_source=ext',
+    domain: 'linkedin.com',
     title: '5 Golden Signals for Async Ingestion',
     authorName: 'Devon Brooks',
     authorHandle: 'devon-brooks',
     authorAvatarKey: null,
-    previewExcerpt: 'Queue depth, DLQ rate, and WebP latency...',
+    savedExcerpt: 'Queue depth, DLQ rate, and WebP cover latency.',
     coverImageKey: 'covers/u1/i1.webp',
     coverBlurhash: 'L6Pj0^jE',
     durationSeconds: null,
     readTimeSeconds: 120,
-    readerMarkdown: 'Post body captured from DOM',
-    chaptersJson: [],
-    transcriptJson: [],
-    mediaKeysJson: ['media/u1/i1/0.webp'],
-    status: 'inbox' as const,
-    snoozedUntil: null,
+    isIdea: true,
+    ideaStatus: 'building' as const,
+    ideaPriority: 'high' as const,
+    ideaNotes: 'Wire this directly into our Grafana pipeline dashboard.',
+    ideaChecklistJson: [
+      { id: 'step-1', text: 'Add DLQ > 0 alert', done: true },
+      { id: 'step-2', text: 'Add per-source_type panel', done: false },
+    ],
+    repoUrl: 'https://github.com/SidduNiharY/CueDeck',
     ingestStatus: 'pending' as const,
     ingestError: null,
     createdAt: now,
@@ -69,7 +73,12 @@ describe('ItemsService — Ingestion, Time-Budget Filtering, Triage & Auto-Fade'
     delete: jest.Mock;
   };
   let queueMock: { publishIngestJob: jest.Mock };
-  let redisMock: { publishUserEvent: jest.Mock };
+  let redisMock: {
+    publishUserEvent: jest.Mock;
+    getJson: jest.Mock;
+    setJson: jest.Mock;
+    del: jest.Mock;
+  };
   let storageMock: { resolvePublicUrl: jest.Mock; deleteObject: jest.Mock };
   let syncMock: { recordEvent: jest.Mock };
   let searchMock: { indexMediaItem: jest.Mock; removeMediaItem: jest.Mock };
@@ -89,6 +98,9 @@ describe('ItemsService — Ingestion, Time-Budget Filtering, Triage & Auto-Fade'
     };
     redisMock = {
       publishUserEvent: jest.fn().mockResolvedValue(undefined),
+      getJson: jest.fn().mockResolvedValue(null),
+      setJson: jest.fn().mockResolvedValue(undefined),
+      del: jest.fn().mockResolvedValue(undefined),
     };
     storageMock = {
       resolvePublicUrl: jest.fn((key: string | null) =>
@@ -114,28 +126,35 @@ describe('ItemsService — Ingestion, Time-Budget Filtering, Triage & Auto-Fade'
     );
   });
 
-  it('persists extension DOM snapshot item, enqueues RabbitMQ job, records sync event, and broadcasts item.created', async () => {
+  it('persists a v2 item with Idea fields + excerpt backup, enqueues RabbitMQ job, records sync event, and broadcasts item.created', async () => {
     dbMock.insert.mockReturnValueOnce(makeChain([baseRow]));
-    // hydrateItems runs 4 selects (progress, highlight counts, tags, collections)
+    // hydrateItems runs 2 selects (tags, collections)
     dbMock.select
-      .mockReturnValueOnce(makeChain([]))
-      .mockReturnValueOnce(makeChain([]))
       .mockReturnValueOnce(makeChain([]))
       .mockReturnValueOnce(makeChain([]));
 
     const created = await service.create(userId, {
       url: 'https://www.linkedin.com/posts/devon-obs?utm_source=ext',
-      status: 'inbox',
+      isIdea: true,
+      ideaStatus: 'building',
+      ideaPriority: 'high',
+      ideaNotes: baseRow.ideaNotes,
+      ideaChecklist: baseRow.ideaChecklistJson,
+      repoUrl: baseRow.repoUrl,
       snapshot: {
-        title: '5 Golden Signals for Async Ingestion',
+        title: baseRow.title,
         authorName: 'Devon Brooks',
-        rawText: 'Queue depth, DLQ rate, and WebP latency...',
-        mediaUrls: ['https://cdn.linkedin.com/slide1.png'],
+        savedExcerpt: baseRow.savedExcerpt,
       },
     });
 
     expect(created.id).toBe(itemId);
     expect(created.sourceType).toBe('linkedin');
+    expect(created.domain).toBe('linkedin.com');
+    expect(created.isIdea).toBe(true);
+    expect(created.ideaStatus).toBe('building');
+    expect(created.ideaChecklist).toHaveLength(2);
+    expect(created.repoUrl).toBe('https://github.com/SidduNiharY/CueDeck');
     expect(created.coverUrl).toBe(
       'http://localhost:9000/cuedeck-media/covers/u1/i1.webp',
     );
@@ -147,8 +166,7 @@ describe('ItemsService — Ingestion, Time-Budget Filtering, Triage & Auto-Fade'
         userId,
         sourceType: 'linkedin',
         url: 'https://www.linkedin.com/posts/devon-obs',
-        rawText: 'Queue depth, DLQ rate, and WebP latency...',
-        mediaUrls: ['https://cdn.linkedin.com/slide1.png'],
+        savedExcerpt: baseRow.savedExcerpt,
       }),
     );
 
@@ -157,7 +175,7 @@ describe('ItemsService — Ingestion, Time-Budget Filtering, Triage & Auto-Fade'
       'media_item',
       itemId,
       'created',
-      expect.objectContaining({ sourceType: 'linkedin', status: 'inbox' }),
+      expect.objectContaining({ sourceType: 'linkedin', isIdea: true }),
     );
 
     expect(redisMock.publishUserEvent).toHaveBeenCalledWith(
@@ -170,20 +188,19 @@ describe('ItemsService — Ingestion, Time-Budget Filtering, Triage & Auto-Fade'
     );
   });
 
-  it('filters items by timeBudget (quick/break/deep) and returns paginated metadata', async () => {
+  it('filters items by section (videos/blogs/ideas) and timeBudget and returns paginated results', async () => {
     dbMock.select
       .mockReturnValueOnce(makeChain([{ total: 1 }]))
       .mockReturnValueOnce(makeChain([baseRow]))
-      // hydrateItems 4 queries
-      .mockReturnValueOnce(makeChain([]))
-      .mockReturnValueOnce(makeChain([]))
       .mockReturnValueOnce(makeChain([]))
       .mockReturnValueOnce(makeChain([]));
 
     const result = await service.findAll(userId, {
+      section: 'ideas',
+      ideaStatus: 'building',
+      ideaPriority: 'high',
       timeBudget: 'quick',
-      status: 'inbox',
-      sortBy: 'createdAt',
+      sortBy: 'priority',
       sortDir: 'desc',
       limit: 20,
     });
@@ -191,54 +208,122 @@ describe('ItemsService — Ingestion, Time-Budget Filtering, Triage & Auto-Fade'
     expect(result.totalCount).toBe(1);
     expect(result.nextCursor).toBeNull();
     expect(result.items).toHaveLength(1);
-    expect(result.items[0].readTimeSeconds).toBe(120);
+    expect(result.items[0].ideaStatus).toBe('building');
   });
 
-  it('enforces snoozedUntil when triaging to snoozed and allows inbox -> queued/archived/cold transitions', async () => {
-    await expect(
-      service.triage(userId, itemId, { status: 'snoozed' }),
-    ).rejects.toThrow(BadRequestException);
+  it('updates Idea notes, checklist, status, and repoUrl and broadcasts item.updated', async () => {
+    const updatedRow = {
+      ...baseRow,
+      ideaStatus: 'implemented' as const,
+      ideaChecklistJson: [
+        { id: 'step-1', text: 'Add DLQ > 0 alert', done: true },
+        { id: 'step-2', text: 'Add per-source_type panel', done: true },
+      ],
+    };
 
-    const queuedRow = { ...baseRow, status: 'queued' as const };
     dbMock.select
       .mockReturnValueOnce(makeChain([baseRow]))
-      // hydrateItems
-      .mockReturnValueOnce(makeChain([]))
-      .mockReturnValueOnce(makeChain([]))
       .mockReturnValueOnce(makeChain([]))
       .mockReturnValueOnce(makeChain([]));
-    dbMock.update.mockReturnValueOnce(makeChain([queuedRow]));
+    dbMock.update.mockReturnValueOnce(makeChain([updatedRow]));
 
-    const updated = await service.triage(userId, itemId, { status: 'queued' });
-    expect(updated.status).toBe('queued');
+    const updated = await service.update(userId, itemId, {
+      ideaStatus: 'implemented',
+      ideaChecklist: updatedRow.ideaChecklistJson,
+    });
+
+    expect(updated.ideaStatus).toBe('implemented');
+    expect(updated.ideaChecklist.every((s) => s.done)).toBe(true);
     expect(redisMock.publishUserEvent).toHaveBeenCalledWith(
       expect.objectContaining({
         type: 'item.updated',
         itemId,
       }),
     );
+    expect(searchMock.indexMediaItem).toHaveBeenCalled();
   });
 
-  it('fades stale 60-day inbox items into cold storage and emits sync + live events', async () => {
-    dbMock.update.mockReturnValueOnce(
-      makeChain([{ id: itemId, userId }]),
-    );
+  it('deletes an item (Done & Delete) and restores it cleanly via 5s Undo cache', async () => {
+    // remove: select existing -> hydrate (2 selects) -> delete
+    dbMock.select
+      .mockReturnValueOnce(makeChain([baseRow]))
+      .mockReturnValueOnce(makeChain([]))
+      .mockReturnValueOnce(makeChain([]));
+    dbMock.delete.mockReturnValueOnce(makeChain([baseRow]));
 
-    const res = await service.runAutoFade(userId, 60);
-    expect(res.fadedCount).toBe(1);
-    expect(res.itemIds).toEqual([itemId]);
-    expect(syncMock.recordEvent).toHaveBeenCalledWith(
-      userId,
-      'media_item',
-      itemId,
-      'updated',
-      expect.objectContaining({ status: 'cold', reason: 'auto_fade' }),
+    const delRes = await service.remove(userId, itemId);
+    expect(delRes.deleted).toBe(true);
+    expect(redisMock.setJson).toHaveBeenCalledWith(
+      `cuedeck:undo:${userId}:${itemId}`,
+      expect.objectContaining({ row: expect.objectContaining({ id: itemId }) }),
+      60,
     );
     expect(redisMock.publishUserEvent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'item.updated',
-        payload: expect.objectContaining({ status: 'cold' }),
-      }),
+      expect.objectContaining({ type: 'item.deleted', itemId }),
     );
+    expect(searchMock.removeMediaItem).toHaveBeenCalledWith(itemId);
+
+    // restore: hits in-memory localUndoCache -> insert -> hydrate (2 selects)
+    dbMock.insert.mockReturnValueOnce(makeChain([baseRow]));
+    dbMock.select
+      .mockReturnValueOnce(makeChain([]))
+      .mockReturnValueOnce(makeChain([]));
+
+    const restored = await service.restore(userId, { id: itemId });
+    expect(restored.id).toBe(itemId);
+    expect(restored.title).toBe(baseRow.title);
+    expect(redisMock.publishUserEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'item.created', itemId }),
+    );
+  });
+
+  it('exports Ideas in Markdown, Obsidian (YAML frontmatter + callouts + checkboxes), and JSON formats', async () => {
+    // Markdown
+    dbMock.select
+      .mockReturnValueOnce(makeChain([{ total: 1 }]))
+      .mockReturnValueOnce(makeChain([baseRow]))
+      .mockReturnValueOnce(
+        makeChain([
+          {
+            itemId,
+            tag: { id: 't1', userId, name: 'observability', createdAt: now },
+          },
+        ]),
+      )
+      .mockReturnValueOnce(makeChain([]));
+
+    const md = await service.exportIdeas(userId, { format: 'markdown' });
+    expect(md.format).toBe('markdown');
+    expect(md.itemCount).toBe(1);
+    expect(md.content).toContain('# CueDeck Ideas Export');
+    expect(md.content).toContain('**Status:** `building`');
+    expect(md.content).toContain('**Priority:** `high`');
+    expect(md.content).toContain(
+      '**My Repo / Build:** https://github.com/SidduNiharY/CueDeck',
+    );
+    expect(md.content).toContain('- [x] Add DLQ > 0 alert');
+    expect(md.content).toContain('- [ ] Add per-source_type panel');
+
+    // Obsidian
+    dbMock.select
+      .mockReturnValueOnce(makeChain([{ total: 1 }]))
+      .mockReturnValueOnce(makeChain([baseRow]))
+      .mockReturnValueOnce(
+        makeChain([
+          {
+            itemId,
+            tag: { id: 't1', userId, name: 'observability', createdAt: now },
+          },
+        ]),
+      )
+      .mockReturnValueOnce(makeChain([]));
+
+    const obs = await service.exportIdeas(userId, { format: 'obsidian' });
+    expect(obs.format).toBe('obsidian');
+    expect(obs.filename).toMatch(/^cuedeck-ideas-obsidian-.*\.md$/);
+    expect(obs.content).toContain('source: CueDeck');
+    expect(obs.content).toContain('#observability');
+    expect(obs.content).toContain('> [!note] Implementation Notes');
+    expect(obs.content).toContain('- [x] Add DLQ > 0 alert');
   });
 });

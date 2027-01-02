@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" fill="none">
+  <rect width="960" height="600" fill="#18171E"/>
+  <rect x="44" y="44" width="872" height="512" rx="20" fill="#201E28" stroke="#A78BFA" stroke-opacity="0.22"/>
+  <text x="86" y="138" fill="#A78BFA" font-family="ui-monospace, monospace" font-size="14" font-weight="600" letter-spacing="1.6">GITHUB REPOSITORY · STORAGE</text>
+  <text x="86" y="232" fill="#F3F1EC" font-family="Georgia, serif" font-size="60" font-weight="500" letter-spacing="-1.6">SQLite WASM</text>
+  <text x="86" y="298" fill="#C4B5FD" font-family="Georgia, serif" font-size="44" font-style="italic">+ OPFS Zero-Latency Storage</text>
+  <text x="86" y="366" fill="#A8A3B8" font-family="system-ui, sans-serif" font-size="21">Run full relational queries directly inside browser tabs</text>
+  <g transform="translate(86, 424)">
+    <rect width="150" height="44" rx="10" fill="#2B2838" stroke="#A78BFA" stroke-opacity="0.35"/>
+    <text x="75" y="27" text-anchor="middle" fill="#DDD6FE" font-family="ui-monospace, monospace" font-size="14" font-weight="600">★ 14.2k</text>
+    <rect x="168" width="184" height="44" rx="10" fill="#2B2838" stroke="#ffffff" stroke-opacity="0.1"/>
+    <text x="260" y="27" text-anchor="middle" fill="#C4C0CF" font-family="ui-monospace, monospace" font-size="13">TypeScript · MIT</text>
+  </g>
+</svg>

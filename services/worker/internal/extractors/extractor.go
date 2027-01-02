@@ -9,19 +9,19 @@ import (
 	"github.com/cuedeck/worker/internal/model"
 )
 
-// Router dispatches metadata extraction to the right platform extractor.
+// Router dispatches lightweight preview extraction across all 6 CueDeck v2 source types.
 type Router struct {
 	youtube *YouTubeExtractor
-	blog    *BlogExtractor
+	web     *WebPreviewExtractor
 	social  *SocialExtractor
 }
 
-// NewRouter creates a platform extractor router.
+// NewRouter creates a platform preview router.
 func NewRouter(timeout time.Duration, userAgent, youtubeAPIKey string) *Router {
 	fetcher := NewFetcher(timeout, userAgent)
 	return &Router{
 		youtube: NewYouTubeExtractor(fetcher, youtubeAPIKey),
-		blog:    NewBlogExtractor(fetcher),
+		web:     NewWebPreviewExtractor(fetcher),
 		social:  NewSocialExtractor(fetcher),
 	}
 }
@@ -40,11 +40,11 @@ func (r *Router) Extract(ctx context.Context, job model.IngestJob) (*Result, err
 	case model.SourceLinkedIn, model.SourceX:
 		return r.social.Extract(ctx, job)
 	default:
-		return r.blog.Extract(ctx, job)
+		return r.web.Extract(ctx, job)
 	}
 }
 
-// DetectSourceType infers CueDeck SourceType from a URL.
+// DetectSourceType infers CueDeck v2 SourceType from a URL.
 func DetectSourceType(rawURL string) model.SourceType {
 	if _, isShort, ok := ParseYouTubeURL(rawURL); ok {
 		if isShort {
@@ -54,7 +54,7 @@ func DetectSourceType(rawURL string) model.SourceType {
 	}
 	u, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil {
-		return model.SourceBlog
+		return model.SourceOther
 	}
 	host := strings.TrimPrefix(strings.ToLower(u.Host), "www.")
 	host = strings.TrimPrefix(host, "m.")
@@ -63,7 +63,16 @@ func DetectSourceType(rawURL string) model.SourceType {
 		return model.SourceLinkedIn
 	case host == "x.com" || host == "twitter.com" || strings.HasSuffix(host, ".twitter.com") || host == "mobile.twitter.com":
 		return model.SourceX
-	default:
+	case strings.Contains(strings.ToLower(u.Path), "/blog") ||
+		strings.Contains(strings.ToLower(u.Path), "/posts/") ||
+		strings.Contains(strings.ToLower(u.Path), "/article") ||
+		strings.HasPrefix(host, "blog.") ||
+		strings.HasSuffix(host, ".substack.com") ||
+		host == "medium.com" ||
+		host == "dev.to" ||
+		host == "hashnode.dev":
 		return model.SourceBlog
+	default:
+		return model.SourceOther
 	}
 }

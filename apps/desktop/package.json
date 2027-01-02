@@ -2,7 +2,7 @@
   "name": "@cuedeck/desktop",
   "version": "0.1.0",
   "private": true,
-  "description": "CueDeck Native Desktop Shell (Tauri v2 for macOS & Windows) wrapping apps/web with global quick-save shortcut, clipboard detection, native notifications, and Menu Bar / System Tray",
+  "description": "CueDeck v2 Native Desktop Shell (Tauri v2 for macOS & Windows) wrapping apps/web with global quick-save shortcut, Save-as-Idea tray menu, clipboard detection, and native notifications",
   "scripts": {
     "dev": "tauri dev",
     "build": "tauri build",

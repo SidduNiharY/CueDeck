@@ -14,10 +14,6 @@ export interface RealtimeEvent {
     | 'item.deleted'
     | 'item.enriched'
     | 'item.ingest_failed'
-    | 'highlight.created'
-    | 'highlight.updated'
-    | 'highlight.deleted'
-    | 'playback.updated'
     | 'collection.updated'
     | 'tag.updated';
   userId: string;

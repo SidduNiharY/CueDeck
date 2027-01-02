@@ -11,15 +11,24 @@ import {
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import type { ItemStatus } from '@cuedeck/types';
+import {
+  getSectionForSourceType,
+  IDEA_PRIORITIES,
+  type IdeaPriority,
+} from '@cuedeck/types';
 import { useShareCapture } from '../src/hooks/useShareCapture';
 import { useCueDeckStore } from '../src/store/cuedeckStore';
 import { MOBILE_RADII } from '../src/theme/palette';
-import { formatDuration, getSourceLabel } from '../src/utils/format';
+import { getSectionLabel, getSourceLabel } from '../src/utils/format';
+import { parseShareIntentPayload } from '../src/utils/shareParser';
 
 export default function ShareCaptureScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ url?: string; text?: string; title?: string }>();
+  const params = useLocalSearchParams<{
+    url?: string;
+    text?: string;
+    title?: string;
+  }>();
   const { palette } = useCueDeckStore();
 
   const fallbackPayload = useMemo(
@@ -42,9 +51,12 @@ export default function ShareCaptureScreen() {
   } = useShareCapture(fallbackPayload);
 
   const [manualUrl, setManualUrl] = useState(parsed.canonicalUrl ?? '');
-  const [customTitle, setCustomTitle] = useState(parsed.valid ? parsed.title : '');
-  const [destination, setDestination] = useState<ItemStatus>('inbox');
-  const [autoTriggered, setAutoTriggered] = useState(false);
+  const [customTitle, setCustomTitle] = useState(
+    parsed.valid ? parsed.title : '',
+  );
+  const [isIdea, setIsIdea] = useState(false);
+  const [priority, setPriority] = useState<IdeaPriority>('medium');
+  const [quickNote, setQuickNote] = useState('');
 
   useEffect(() => {
     if (parsed.canonicalUrl) {
@@ -54,14 +66,6 @@ export default function ShareCaptureScreen() {
       setCustomTitle(parsed.title);
     }
   }, [parsed.canonicalUrl, parsed.title, parsed.valid]);
-
-  // Auto-save native share intents in <150ms for 1-tap iOS/Android Share Sheet UX
-  useEffect(() => {
-    if (hasIncomingShare && parsed.valid && !autoTriggered && phase === 'idle') {
-      setAutoTriggered(true);
-      void saveShare({ status: 'inbox' });
-    }
-  }, [hasIncomingShare, parsed.valid, autoTriggered, phase, saveShare]);
 
   // Auto-dismiss cleanly after brief haptic confirmation on native share intent
   useEffect(() => {
@@ -79,6 +83,14 @@ export default function ShareCaptureScreen() {
     return undefined;
   }, [phase, hasIncomingShare, dismissShare, router]);
 
+  const livePreview = useMemo(
+    () =>
+      manualUrl.trim()
+        ? parseShareIntentPayload({ webUrl: manualUrl, text: manualUrl })
+        : parsed,
+    [manualUrl, parsed],
+  );
+
   const handleClose = () => {
     dismissShare();
     if (router.canGoBack()) {
@@ -88,15 +100,17 @@ export default function ShareCaptureScreen() {
     }
   };
 
-  const handleManualSave = async () => {
+  const handleSave = async () => {
     await saveShare({
       url: manualUrl.trim() || undefined,
       title: customTitle.trim() || undefined,
-      status: destination,
+      isIdea,
+      ideaPriority: priority,
+      ideaNotes: quickNote.trim(),
     });
   };
 
-  const platformToken = palette.platforms[parsed.sourceType];
+  const platformToken = palette.platforms[livePreview.sourceType];
 
   return (
     <SafeAreaView
@@ -113,14 +127,14 @@ export default function ShareCaptureScreen() {
           <View
             style={[styles.brandMark, { backgroundColor: palette.ink.accent }]}
           >
-            <Ionicons name="bookmark" size={13} color="#FAF8F4" />
+            <Ionicons name="layers" size={13} color="#FAF8F4" />
           </View>
           <View>
             <Text style={[styles.headerTitle, { color: palette.ink.primary }]}>
               Save to CueDeck
             </Text>
             <Text style={[styles.headerSub, { color: palette.ink.tertiary }]}>
-              Instant Share Sheet · iOS & Android
+              Instant Share Sheet · Auto-Routes by Section
             </Text>
           </View>
         </View>
@@ -161,7 +175,9 @@ export default function ShareCaptureScreen() {
               />
             </View>
             <Text style={[styles.savedHeading, { color: palette.ink.primary }]}>
-              Captured to {result.item.status === 'queued' ? 'Queue' : 'Inbox'}
+              Saved to{' '}
+              {getSectionLabel(getSectionForSourceType(result.item.sourceType))}
+              {result.item.isIdea ? ' + Ideas' : ''}
             </Text>
             <Text
               numberOfLines={2}
@@ -243,7 +259,7 @@ export default function ShareCaptureScreen() {
                   { backgroundColor: palette.ink.accent, flex: 1 },
                 ]}
               >
-                <Text style={styles.primaryBtnText}>Open Now</Text>
+                <Text style={styles.primaryBtnText}>Edit Idea Notes</Text>
               </Pressable>
               <Pressable
                 onPress={handleClose}
@@ -276,7 +292,7 @@ export default function ShareCaptureScreen() {
               },
             ]}
           >
-            {/* Detected Platform Header */}
+            {/* Auto-routed section badge */}
             <View style={styles.platformRow}>
               <View
                 style={[
@@ -294,43 +310,10 @@ export default function ShareCaptureScreen() {
                   ]}
                 />
                 <Text style={[styles.pillText, { color: platformToken.text }]}>
-                  {getSourceLabel(parsed.sourceType)}
+                  Section: {getSectionLabel(livePreview.section)} (
+                  {getSourceLabel(livePreview.sourceType)})
                 </Text>
               </View>
-              {parsed.startSeconds ? (
-                <View
-                  style={[
-                    styles.pill,
-                    {
-                      backgroundColor: palette.ink.accentSoft,
-                      borderColor: palette.border.hairline,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[styles.pillText, { color: palette.ink.accent }]}
-                  >
-                    Starts at {formatDuration(parsed.startSeconds)}
-                  </Text>
-                </View>
-              ) : null}
-              {parsed.mediaUris.length > 0 ? (
-                <View
-                  style={[
-                    styles.pill,
-                    {
-                      backgroundColor: palette.bg.muted,
-                      borderColor: palette.border.hairline,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[styles.pillText, { color: palette.ink.secondary }]}
-                  >
-                    {parsed.mediaUris.length} media attached
-                  </Text>
-                </View>
-              ) : null}
             </View>
 
             <View style={styles.fieldGroup}>
@@ -340,7 +323,7 @@ export default function ShareCaptureScreen() {
               <TextInput
                 value={manualUrl}
                 onChangeText={setManualUrl}
-                placeholder="Paste a YouTube, LinkedIn, X, or blog URL"
+                placeholder="Paste a YouTube, Blog, LinkedIn, X, or GitHub URL"
                 placeholderTextColor={palette.ink.tertiary}
                 autoCapitalize="none"
                 autoCorrect={false}
@@ -376,65 +359,92 @@ export default function ShareCaptureScreen() {
               />
             </View>
 
-            {parsed.rawText ? (
-              <View
+            {/* Quick "Save as Idea" toggle + Priority + 1-line note */}
+            <Pressable
+              onPress={() => setIsIdea((prev) => !prev)}
+              style={[
+                styles.ideaToggleRow,
+                {
+                  backgroundColor: isIdea
+                    ? palette.ink.accentSoft
+                    : palette.bg.canvas,
+                  borderColor: isIdea
+                    ? palette.ink.accent
+                    : palette.border.hairline,
+                },
+              ]}
+            >
+              <Ionicons
+                name={isIdea ? 'bulb' : 'bulb-outline'}
+                size={18}
+                color={isIdea ? palette.ink.accent : palette.ink.secondary}
+              />
+              <Text
                 style={[
-                  styles.excerptBox,
-                  {
-                    backgroundColor: palette.bg.canvas,
-                    borderColor: palette.border.hairline,
-                  },
+                  styles.ideaToggleText,
+                  { color: isIdea ? palette.ink.accent : palette.ink.primary },
                 ]}
               >
-                <Text
-                  style={[styles.excerptLabel, { color: palette.ink.tertiary }]}
-                >
-                  Captured Share Copy
-                </Text>
-                <Text
-                  numberOfLines={3}
-                  style={[styles.excerptText, { color: palette.ink.secondary }]}
-                >
-                  {parsed.rawText}
-                </Text>
+                Save as Idea to Implement Later
+              </Text>
+              <Ionicons
+                name={isIdea ? 'checkmark-circle' : 'ellipse-outline'}
+                size={19}
+                color={isIdea ? palette.ink.accent : palette.ink.tertiary}
+              />
+            </Pressable>
+
+            {isIdea ? (
+              <View style={styles.ideaExtras}>
+                <View style={styles.priorityRow}>
+                  {IDEA_PRIORITIES.map((p) => {
+                    const active = priority === p;
+                    const tok = palette.ideaPriority[p];
+                    return (
+                      <Pressable
+                        key={p}
+                        onPress={() => setPriority(p)}
+                        style={[
+                          styles.priorityChip,
+                          {
+                            backgroundColor: active ? tok.bg : palette.bg.muted,
+                            borderColor: active
+                              ? tok.dot
+                              : palette.border.hairline,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.priorityChipText,
+                            {
+                              color: active ? tok.text : palette.ink.secondary,
+                            },
+                          ]}
+                        >
+                          {tok.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                <TextInput
+                  value={quickNote}
+                  onChangeText={setQuickNote}
+                  placeholder="Quick note: Why I saved this…"
+                  placeholderTextColor={palette.ink.tertiary}
+                  style={[
+                    styles.input,
+                    {
+                      backgroundColor: palette.bg.canvas,
+                      borderColor: palette.border.hairline,
+                      color: palette.ink.primary,
+                    },
+                  ]}
+                />
               </View>
             ) : null}
-
-            <View style={styles.destRow}>
-              {(['inbox', 'queued'] as const).map((status) => {
-                const active = destination === status;
-                return (
-                  <Pressable
-                    key={status}
-                    onPress={() => setDestination(status)}
-                    style={[
-                      styles.destChip,
-                      {
-                        backgroundColor: active
-                          ? palette.ink.accentSoft
-                          : palette.bg.muted,
-                        borderColor: active
-                          ? palette.ink.accent
-                          : palette.border.hairline,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.destLabel,
-                        {
-                          color: active
-                            ? palette.ink.accent
-                            : palette.ink.secondary,
-                        },
-                      ]}
-                    >
-                      {status === 'inbox' ? 'Inbox' : 'Up Next Queue'}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
 
             {errorMessage ? (
               <Text style={[styles.errorText, { color: palette.status.error }]}>
@@ -443,7 +453,7 @@ export default function ShareCaptureScreen() {
             ) : null}
 
             <Pressable
-              onPress={handleManualSave}
+              onPress={handleSave}
               disabled={phase === 'saving' || !manualUrl.trim()}
               style={({ pressed }) => [
                 styles.primaryBtn,
@@ -472,13 +482,17 @@ export default function ShareCaptureScreen() {
                   },
                 ]}
               >
-                {phase === 'saving' ? 'Capturing…' : 'Save & Dismiss'}
+                {phase === 'saving'
+                  ? 'Saving…'
+                  : isIdea
+                    ? 'Save Idea & Dismiss'
+                    : 'Save & Dismiss'}
               </Text>
             </Pressable>
           </View>
         )}
 
-        {/* Quick demo presets to test iOS/Android Share Payload parsing right in simulator */}
+        {/* Quick presets to test all v2 section auto-routes in simulator */}
         {!hasIncomingShare && phase !== 'saved' ? (
           <View style={styles.presetsSection}>
             <Text style={[styles.presetsLabel, { color: palette.ink.tertiary }]}>
@@ -487,9 +501,9 @@ export default function ShareCaptureScreen() {
             <View style={styles.presetsRow}>
               {[
                 {
-                  label: 'YouTube @ 14:32',
-                  url: 'https://youtu.be/aqz-KE-bpKQ?t=872&si=abc123',
-                  title: 'Durable Execution Keynote (Timestamped)',
+                  label: 'YouTube Video',
+                  url: 'https://youtu.be/aqz-KE-bpKQ?si=abc123',
+                  title: 'Durable Execution Engines Keynote',
                 },
                 {
                   label: 'LinkedIn Post',
@@ -497,9 +511,14 @@ export default function ShareCaptureScreen() {
                   title: 'Meilisearch Latency Tips',
                 },
                 {
-                  label: 'X Thread',
+                  label: 'X Post',
                   url: 'https://x.com/priyanair_ui/status/1892041182904?s=20&t=xyz',
-                  title: 'Interaction Craft Thread',
+                  title: 'Interaction Craft Details',
+                },
+                {
+                  label: 'GitHub Repo (Other)',
+                  url: 'https://github.com/tauri-apps/tauri?utm_source=mobile',
+                  title: 'Tauri v2 Native Desktop Framework',
                 },
               ].map((preset) => (
                 <Pressable
@@ -595,6 +614,7 @@ const styles = StyleSheet.create({
     fontSize: 19,
     fontWeight: '700',
     letterSpacing: -0.3,
+    textAlign: 'center',
   },
   savedTitle: {
     fontSize: 14,
@@ -652,37 +672,38 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
     fontSize: 14,
   },
-  excerptBox: {
+  ideaToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
     borderWidth: 1,
     borderRadius: 10,
-    padding: 12,
-    gap: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
   },
-  excerptLabel: {
-    fontSize: 11,
-    fontWeight: '600',
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
+  ideaToggleText: {
+    flex: 1,
+    fontSize: 13.5,
+    fontWeight: '700',
   },
-  excerptText: {
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  destRow: {
-    flexDirection: 'row',
+  ideaExtras: {
     gap: 8,
   },
-  destChip: {
+  priorityRow: {
+    flexDirection: 'row',
+    gap: 7,
+  },
+  priorityChip: {
     flex: 1,
-    minHeight: 40,
-    borderRadius: 9,
+    minHeight: 36,
+    borderRadius: 8,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  destLabel: {
-    fontSize: 13,
-    fontWeight: '600',
+  priorityChipText: {
+    fontSize: 12,
+    fontWeight: '700',
   },
   errorText: {
     fontSize: 12.5,

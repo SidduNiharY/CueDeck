@@ -1,5 +1,5 @@
 import { CueDeckApiClient, createCueDeckClient } from '@cuedeck/api-client';
-import type { CreateItemDto } from '@cuedeck/types';
+import type { CreateItemDto, IdeaPriority } from '@cuedeck/types';
 import type {
   CapturedPageData,
   ExtensionCollectionOption,
@@ -23,17 +23,23 @@ export function buildApiClient(settings: ExtensionSettings): CueDeckApiClient {
   });
 }
 
+export interface SaveOptions {
+  titleOverride?: string;
+  isIdea?: boolean;
+  ideaPriority?: IdeaPriority;
+  ideaNotes?: string;
+  collectionIds?: string[];
+  tagNames?: string[];
+  saveExcerptBackup?: boolean;
+}
+
 export function buildCreateItemDto(
   capture: CapturedPageData,
-  options: {
-    titleOverride?: string;
-    collectionIds?: string[];
-    tagNames?: string[];
-    captureSnapshot?: boolean;
-  } = {},
+  options: SaveOptions = {},
 ): CreateItemDto {
-  const includeSnapshot = options.captureSnapshot ?? true;
+  const includeExcerpt = options.saveExcerptBackup ?? true;
   const finalTitle = (options.titleOverride ?? capture.title).trim();
+  const isIdea = Boolean(options.isIdea);
 
   return {
     url: capture.canonicalUrl || capture.url,
@@ -42,12 +48,15 @@ export function buildCreateItemDto(
     authorName: capture.authorName,
     authorHandle: capture.authorHandle,
     coverUrl: capture.coverUrl,
-    previewExcerpt: capture.previewExcerpt,
-    ...(includeSnapshot && capture.rawText ? { rawText: capture.rawText } : {}),
-    ...(includeSnapshot && capture.rawHtml ? { rawHtml: capture.rawHtml } : {}),
-    ...(capture.mediaUrls.length > 0 ? { mediaUrls: capture.mediaUrls } : {}),
-    ...(includeSnapshot ? { snapshot: capture.snapshot } : {}),
-    status: 'inbox',
+    ...(includeExcerpt && capture.savedExcerpt
+      ? { savedExcerpt: capture.savedExcerpt }
+      : {}),
+    ...(includeExcerpt && capture.rawText ? { rawText: capture.rawText } : {}),
+    ...(includeExcerpt ? { snapshot: capture.snapshot } : {}),
+    isIdea,
+    ideaStatus: 'saved',
+    ideaPriority: options.ideaPriority ?? 'medium',
+    ideaNotes: options.ideaNotes?.trim() ?? '',
     ...(options.collectionIds && options.collectionIds.length > 0
       ? { collectionIds: options.collectionIds }
       : {}),
@@ -83,33 +92,33 @@ export async function fetchCollections(
 
 export async function saveCaptureWithOfflineQueue(
   capture: CapturedPageData,
-  options: {
-    titleOverride?: string;
-    collectionIds?: string[];
-    tagNames?: string[];
-    captureSnapshot?: boolean;
-  } = {},
+  options: SaveOptions = {},
 ): Promise<SaveResultPayload> {
   const settings = await loadSettings();
   const dto = buildCreateItemDto(capture, options);
   const queue = getOfflineQueue();
   await queue.hydrate();
 
+  const isIdea = Boolean(options.isIdea);
+
   const baseEntry: RecentSaveEntry = {
     id: `local_${Date.now().toString(36)}`,
     url: dto.url,
+    domain: capture.domain,
     title: dto.title ?? capture.title ?? dto.url,
     sourceType: capture.sourceType,
+    section: isIdea ? 'ideas' : capture.section,
     coverUrl: capture.coverUrl,
     authorName: capture.authorName,
     authorHandle: capture.authorHandle,
     savedAt: new Date().toISOString(),
     status: 'saved',
-    domSnapshotCaptured: Boolean(options.captureSnapshot ?? true) && capture.domSnapshotCaptured,
-    currentTimestampSeconds: capture.currentTimestampSeconds,
+    isIdea,
+    ideaPriority: isIdea ? (options.ideaPriority ?? 'medium') : undefined,
+    excerptBackupCaptured:
+      Boolean(options.saveExcerptBackup ?? true) && capture.excerptBackupCaptured,
   };
 
-  // Explicit Demo Mode with no token: save locally with instant tactile feedback
   if (settings.demoMode && !settings.authToken.trim()) {
     const demoEntry: RecentSaveEntry = {
       ...baseEntry,
@@ -147,7 +156,6 @@ export async function saveCaptureWithOfflineQueue(
       entry: savedEntry,
     };
   } catch (err) {
-    // Queue mutation offline for automatic replay via @cuedeck/sync
     await queue.enqueue({
       kind: 'item.create',
       coalesceKey: `item.create:${dto.url}`,
@@ -217,4 +225,23 @@ export function formatReadTime(seconds?: number): string | null {
   }
   const mins = Math.max(1, Math.round(seconds / 60));
   return `${mins} min read`;
+}
+
+export function getSectionDisplayLabel(
+  section: RecentSaveEntry['section'],
+): string {
+  switch (section) {
+    case 'videos':
+      return 'Videos';
+    case 'blogs':
+      return 'Blogs';
+    case 'linkedin':
+      return 'LinkedIn';
+    case 'x':
+      return 'X';
+    case 'other':
+      return 'Other Links';
+    case 'ideas':
+      return 'Ideas to Build';
+  }
 }

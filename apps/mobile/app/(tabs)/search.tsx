@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,35 +13,41 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useCueDeckStore } from '../../src/store/cuedeckStore';
 import { MOBILE_RADII } from '../../src/theme/palette';
-import { formatDuration, getSourceLabel } from '../../src/utils/format';
+import { getSourceLabel } from '../../src/utils/format';
 import { searchLibrary } from '../../src/utils/searchEngine';
 
-type SearchScope = 'all' | 'transcripts' | 'items' | 'highlights';
-
 const QUICK_SUGGESTIONS = [
-  'deterministic replay',
   'idempotency',
-  'autovacuum',
   'blurhash',
   'delta cursors',
   'KEDA',
+  'tauri',
+  'tabular-nums',
 ];
+
+const MATCHED_FIELD_LABELS: Record<string, string> = {
+  title: 'Title',
+  domain: 'Domain',
+  author_name: 'Author',
+  tags: 'Tag',
+  idea_notes: 'Idea Notes',
+  idea_checklist_text: 'Checklist',
+  saved_excerpt: 'Excerpt Backup',
+};
 
 export default function InstantSearchScreen() {
   const router = useRouter();
-  const { items, highlights, palette } = useCueDeckStore();
+  const { items, palette } = useCueDeckStore();
 
   const [query, setQuery] = useState('');
-  const [scope, setScope] = useState<SearchScope>('all');
+  const [ideasOnly, setIdeasOnly] = useState(false);
 
-  const results = useMemo(
-    () => searchLibrary(query, items, highlights),
-    [query, items, highlights],
+  const pool = useMemo(
+    () => (ideasOnly ? items.filter((i) => i.isIdea) : items),
+    [items, ideasOnly],
   );
 
-  const showTranscripts = scope === 'all' || scope === 'transcripts';
-  const showItems = scope === 'all' || scope === 'items';
-  const showHighlights = scope === 'all' || scope === 'highlights';
+  const results = useMemo(() => searchLibrary(query, pool), [query, pool]);
 
   return (
     <SafeAreaView
@@ -52,12 +59,10 @@ export default function InstantSearchScreen() {
           Instant Search
         </Text>
         <Text style={[styles.subtitle, { color: palette.ink.secondary }]}>
-          Typo-tolerant across titles, Reader Markdown, highlights & YouTube
-          transcripts.
+          Search titles, domains, tags, Idea notes, checklists & excerpt backups.
         </Text>
       </View>
 
-      {/* Search Input */}
       <View style={styles.searchBoxWrap}>
         <View
           style={[
@@ -72,7 +77,7 @@ export default function InstantSearchScreen() {
           <TextInput
             value={query}
             onChangeText={setQuery}
-            placeholder="Search videos, transcripts, articles, highlights…"
+            placeholder="Search links, Idea notes, checklist steps…"
             placeholderTextColor={palette.ink.tertiary}
             autoCapitalize="none"
             autoCorrect={false}
@@ -90,60 +95,46 @@ export default function InstantSearchScreen() {
           ) : null}
         </View>
 
-        {query.trim().length > 0 ? (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.scopeStrip}
-          >
-            {(
-              [
-                { key: 'all', label: `All (${results.totalHits})` },
-                {
-                  key: 'transcripts',
-                  label: `Transcripts (${results.transcripts.length})`,
-                },
-                { key: 'items', label: `Items (${results.items.length})` },
-                {
-                  key: 'highlights',
-                  label: `Highlights (${results.highlights.length})`,
-                },
-              ] as const
-            ).map((s) => {
-              const active = scope === s.key;
-              return (
-                <Pressable
-                  key={s.key}
-                  onPress={() => setScope(s.key)}
+        <View style={styles.scopeRow}>
+          {(
+            [
+              { key: false, label: 'All Links' },
+              { key: true, label: 'Ideas to Build Only' },
+            ] as const
+          ).map((opt) => {
+            const active = ideasOnly === opt.key;
+            return (
+              <Pressable
+                key={String(opt.key)}
+                onPress={() => setIdeasOnly(opt.key)}
+                style={[
+                  styles.scopePill,
+                  {
+                    backgroundColor: active
+                      ? palette.ink.primary
+                      : palette.bg.surface,
+                    borderColor: active
+                      ? palette.ink.primary
+                      : palette.border.hairline,
+                  },
+                ]}
+              >
+                <Text
                   style={[
-                    styles.scopePill,
+                    styles.scopeText,
                     {
-                      backgroundColor: active
-                        ? palette.ink.primary
-                        : palette.bg.surface,
-                      borderColor: active
-                        ? palette.ink.primary
-                        : palette.border.hairline,
+                      color: active
+                        ? palette.ink.inverse
+                        : palette.ink.secondary,
                     },
                   ]}
                 >
-                  <Text
-                    style={[
-                      styles.scopeText,
-                      {
-                        color: active
-                          ? palette.ink.inverse
-                          : palette.ink.secondary,
-                      },
-                    ]}
-                  >
-                    {s.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        ) : null}
+                  {opt.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
       </View>
 
       <ScrollView
@@ -154,7 +145,7 @@ export default function InstantSearchScreen() {
         {query.trim().length === 0 ? (
           <View style={styles.suggestionsWrap}>
             <Text style={[styles.sectionHeader, { color: palette.ink.tertiary }]}>
-              Try Searching Inside Videos & Articles
+              Try Searching Across Links & Idea Notes
             </Text>
             <View style={styles.suggestionChips}>
               {QUICK_SUGGESTIONS.map((term) => (
@@ -205,231 +196,103 @@ export default function InstantSearchScreen() {
               No matches for “{query}”
             </Text>
             <Text style={[styles.emptySub, { color: palette.ink.secondary }]}>
-              Try another keyword — typo-tolerant search indexes titles, spoken
-              video transcripts, Reader Markdown, and your highlights.
+              Try another keyword — typo-tolerant search indexes titles,
+              domains, tags, Idea notes, checklists, and excerpt backups.
             </Text>
           </View>
         ) : (
-          <View style={{ gap: 18 }}>
-            {/* Spoken YouTube Transcript Matches (jump straight to timestamp!) */}
-            {showTranscripts && results.transcripts.length > 0 ? (
-              <View style={styles.section}>
-                <Text
-                  style={[styles.sectionHeader, { color: palette.ink.tertiary }]}
+          <View style={{ gap: 10 }}>
+            <Text style={[styles.sectionHeader, { color: palette.ink.tertiary }]}>
+              {results.totalHits} {results.totalHits === 1 ? 'Result' : 'Results'}
+            </Text>
+            {results.items.map((hit) => {
+              const pt = palette.platforms[hit.item.sourceType];
+              const st = palette.ideaStatus[hit.item.ideaStatus];
+              return (
+                <Pressable
+                  key={hit.item.id}
+                  onPress={() => router.push(`/item/${hit.item.id}`)}
+                  style={({ pressed }) => [
+                    styles.resultCard,
+                    {
+                      backgroundColor: palette.bg.surface,
+                      borderColor: palette.border.hairline,
+                      transform: [{ scale: pressed ? 0.985 : 1 }],
+                    },
+                  ]}
                 >
-                  Spoken in Video Transcripts · Tap to Jump
-                </Text>
-                {results.transcripts.map((hit) => (
-                  <Pressable
-                    key={hit.id}
-                    onPress={() =>
-                      router.push({
-                        pathname: '/item/[id]',
-                        params: {
-                          id: hit.item.id,
-                          t: String(Math.floor(hit.startSec)),
-                        },
-                      })
-                    }
-                    style={({ pressed }) => [
-                      styles.resultCard,
-                      {
-                        backgroundColor: palette.bg.surface,
-                        borderColor: palette.border.hairline,
-                        transform: [{ scale: pressed ? 0.985 : 1 }],
-                      },
-                    ]}
-                  >
-                    <View style={styles.hitTopRow}>
-                      <View
-                        style={[
-                          styles.tsBadge,
-                          { backgroundColor: palette.ink.accentSoft },
-                        ]}
-                      >
-                        <Ionicons
-                          name="play"
-                          size={10}
-                          color={palette.ink.accent}
-                        />
-                        <Text
-                          style={[
-                            styles.tsBadgeText,
-                            { color: palette.ink.accent },
-                          ]}
-                        >
-                          {hit.timestampLabel}
-                        </Text>
-                      </View>
+                  <View style={styles.hitTopRow}>
+                    <View
+                      style={[
+                        styles.platformPill,
+                        { backgroundColor: pt.softBg },
+                      ]}
+                    >
                       <Text
-                        numberOfLines={1}
-                        style={[
-                          styles.hitItemTitle,
-                          { color: palette.ink.secondary },
-                        ]}
+                        style={[styles.platformPillText, { color: pt.text }]}
                       >
-                        {hit.item.title}
+                        {getSourceLabel(hit.item.sourceType)}
                       </Text>
                     </View>
+                    {hit.item.isIdea ? (
+                      <View
+                        style={[
+                          styles.platformPill,
+                          { backgroundColor: st.bg },
+                        ]}
+                      >
+                        <Text
+                          style={[styles.platformPillText, { color: st.text }]}
+                        >
+                          {st.label}
+                        </Text>
+                      </View>
+                    ) : null}
                     <Text
-                      numberOfLines={3}
                       style={[
-                        styles.hitSnippet,
-                        { color: palette.ink.primary },
+                        styles.matchBadge,
+                        { color: palette.ink.tertiary },
                       ]}
                     >
-                      “{hit.text}”
+                      {MATCHED_FIELD_LABELS[hit.matchedField] ?? hit.matchedField}
                     </Text>
-                  </Pressable>
-                ))}
-              </View>
-            ) : null}
 
-            {/* Media Items & Reader Markdown Matches */}
-            {showItems && results.items.length > 0 ? (
-              <View style={styles.section}>
-                <Text
-                  style={[styles.sectionHeader, { color: palette.ink.tertiary }]}
-                >
-                  Library Items & Reader Markdown
-                </Text>
-                {results.items.map((hit) => {
-                  const pt = palette.platforms[hit.item.sourceType];
-                  return (
                     <Pressable
-                      key={hit.item.id}
-                      onPress={() => router.push(`/item/${hit.item.id}`)}
-                      style={({ pressed }) => [
-                        styles.resultCard,
-                        {
-                          backgroundColor: palette.bg.surface,
-                          borderColor: palette.border.hairline,
-                          transform: [{ scale: pressed ? 0.985 : 1 }],
-                        },
+                      onPress={() => void Linking.openURL(hit.item.canonicalUrl)}
+                      hitSlop={8}
+                      accessibilityRole="link"
+                      accessibilityLabel={`Open ${hit.item.title} directly`}
+                      style={[
+                        styles.directOpenBtn,
+                        { backgroundColor: palette.bg.muted },
                       ]}
                     >
-                      <View style={styles.hitTopRow}>
-                        <View
-                          style={[
-                            styles.platformPill,
-                            { backgroundColor: pt.softBg },
-                          ]}
-                        >
-                          <Text
-                            style={[styles.platformPillText, { color: pt.text }]}
-                          >
-                            {getSourceLabel(hit.item.sourceType)}
-                          </Text>
-                        </View>
-                        <Text
-                          style={[
-                            styles.matchBadge,
-                            { color: palette.ink.tertiary },
-                          ]}
-                        >
-                          Matched in {hit.matchedIn}
-                        </Text>
-                      </View>
                       <Text
-                        numberOfLines={2}
-                        style={[styles.itemTitle, { color: palette.ink.primary }]}
-                      >
-                        {hit.item.title}
-                      </Text>
-                      <Text
-                        numberOfLines={2}
                         style={[
-                          styles.hitSnippet,
-                          { color: palette.ink.secondary },
+                          styles.directOpenText,
+                          { color: palette.ink.accent },
                         ]}
                       >
-                        {hit.snippet}
+                        Open ↗
                       </Text>
                     </Pressable>
-                  );
-                })}
-              </View>
-            ) : null}
+                  </View>
 
-            {/* Highlights Matches */}
-            {showHighlights && results.highlights.length > 0 ? (
-              <View style={styles.section}>
-                <Text
-                  style={[styles.sectionHeader, { color: palette.ink.tertiary }]}
-                >
-                  Highlights & Notes
-                </Text>
-                {results.highlights.map((hit) => {
-                  const sw = palette.highlights[hit.color];
-                  const isVideo = hit.kind === 'video_timestamp';
-                  return (
-                    <Pressable
-                      key={hit.highlight.id}
-                      onPress={() =>
-                        router.push(
-                          isVideo
-                            ? {
-                                pathname: '/item/[id]',
-                                params: {
-                                  id: hit.highlight.itemId,
-                                  t: String(
-                                    Math.floor(hit.highlight.startOffsetOrSec),
-                                  ),
-                                },
-                              }
-                            : `/item/${hit.highlight.itemId}`,
-                        )
-                      }
-                      style={({ pressed }) => [
-                        styles.resultCard,
-                        {
-                          backgroundColor: palette.bg.surface,
-                          borderColor: palette.border.hairline,
-                          borderLeftWidth: 3,
-                          borderLeftColor: sw.dot,
-                          transform: [{ scale: pressed ? 0.985 : 1 }],
-                        },
-                      ]}
-                    >
-                      <View style={styles.hitTopRow}>
-                        {isVideo ? (
-                          <View
-                            style={[
-                              styles.tsBadge,
-                              { backgroundColor: sw.bg },
-                            ]}
-                          >
-                            <Text
-                              style={[styles.tsBadgeText, { color: sw.text }]}
-                            >
-                              {formatDuration(hit.highlight.startOffsetOrSec)}
-                            </Text>
-                          </View>
-                        ) : null}
-                        <Text
-                          numberOfLines={1}
-                          style={[
-                            styles.hitItemTitle,
-                            { color: palette.ink.secondary },
-                          ]}
-                        >
-                          {hit.itemTitle}
-                        </Text>
-                      </View>
-                      <Text
-                        numberOfLines={3}
-                        style={[
-                          styles.hitSnippet,
-                          { color: palette.ink.primary },
-                        ]}
-                      >
-                        “{hit.highlight.quoteText}”
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            ) : null}
+                  <Text
+                    numberOfLines={2}
+                    style={[styles.itemTitle, { color: palette.ink.primary }]}
+                  >
+                    {hit.item.title}
+                  </Text>
+                  <Text
+                    numberOfLines={2}
+                    style={[styles.hitSnippet, { color: palette.ink.secondary }]}
+                  >
+                    {hit.snippet}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </View>
         )}
       </ScrollView>
@@ -474,11 +337,12 @@ const styles = StyleSheet.create({
     fontSize: 15,
     paddingVertical: 8,
   },
-  scopeStrip: {
-    gap: 7,
+  scopeRow: {
+    flexDirection: 'row',
+    gap: 8,
   },
   scopePill: {
-    paddingHorizontal: 11,
+    paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 999,
     borderWidth: 1,
@@ -486,12 +350,11 @@ const styles = StyleSheet.create({
   scopeText: {
     fontSize: 12,
     fontWeight: '600',
-    fontVariant: ['tabular-nums'],
   },
   resultsScroll: {
     paddingHorizontal: 16,
     paddingTop: 4,
-    paddingBottom: 40,
+    paddingBottom: 48,
   },
   suggestionsWrap: {
     gap: 10,
@@ -521,9 +384,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
   },
-  section: {
-    gap: 9,
-  },
   resultCard: {
     borderRadius: MOBILE_RADII.card,
     borderWidth: 1,
@@ -533,25 +393,7 @@ const styles = StyleSheet.create({
   hitTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-  },
-  tsBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 7,
-  },
-  tsBadgeText: {
-    fontSize: 11.5,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
-  },
-  hitItemTitle: {
-    flex: 1,
-    fontSize: 12,
-    fontWeight: '600',
+    gap: 7,
   },
   platformPill: {
     paddingHorizontal: 8,
@@ -565,6 +407,16 @@ const styles = StyleSheet.create({
   matchBadge: {
     fontSize: 11,
     fontWeight: '500',
+    flex: 1,
+  },
+  directOpenBtn: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 7,
+  },
+  directOpenText: {
+    fontSize: 11.5,
+    fontWeight: '700',
   },
   itemTitle: {
     fontSize: 15,
@@ -572,8 +424,8 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   hitSnippet: {
-    fontSize: 13.5,
-    lineHeight: 19,
+    fontSize: 13,
+    lineHeight: 18.5,
   },
   emptyCard: {
     borderRadius: 14,

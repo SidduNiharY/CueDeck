@@ -1,4 +1,8 @@
-import type { SourceType } from '@cuedeck/types';
+import {
+  extractDomainFromUrl,
+  type ContentSection,
+  type SourceType,
+} from '@cuedeck/types';
 
 export function formatDuration(totalSeconds?: number | null): string {
   if (!totalSeconds || totalSeconds <= 0) return '00:00';
@@ -19,33 +23,8 @@ export function formatReadTime(seconds?: number | null): string {
 }
 
 export function extractDomain(rawUrl: string): string {
-  try {
-    const normalized = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
-    const parsed = new URL(normalized);
-    return parsed.hostname.toLowerCase().replace(/^www\./, '');
-  } catch {
-    return 'web.article';
-  }
-}
-
-export function extractYouTubeId(rawUrl: string): string | undefined {
-  try {
-    const parsed = new URL(rawUrl);
-    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
-    if (host === 'youtu.be') {
-      const seg = parsed.pathname.slice(1).split('/')[0];
-      return seg || undefined;
-    }
-    if (host === 'youtube.com' || host === 'm.youtube.com') {
-      const v = parsed.searchParams.get('v');
-      if (v) return v;
-      const match = parsed.pathname.match(/\/(shorts|embed|live)\/([a-zA-Z0-9_-]+)/);
-      return match?.[2];
-    }
-    return undefined;
-  } catch {
-    return undefined;
-  }
+  const normalized = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
+  return extractDomainFromUrl(normalized) || 'web.link';
 }
 
 export function getSourceLabel(sourceType: SourceType): string {
@@ -54,12 +33,46 @@ export function getSourceLabel(sourceType: SourceType): string {
       return 'YouTube';
     case 'youtube_short':
       return 'Short';
+    case 'blog':
+      return 'Blog';
     case 'linkedin':
       return 'LinkedIn';
     case 'x':
-      return 'X Thread';
+      return 'X';
+    case 'other':
+      return 'Link';
+  }
+}
+
+export function getOpenInLabel(sourceType: SourceType): string {
+  switch (sourceType) {
+    case 'youtube':
+    case 'youtube_short':
+      return 'Open in YouTube ↗';
+    case 'linkedin':
+      return 'Open in LinkedIn ↗';
+    case 'x':
+      return 'Open in X ↗';
     case 'blog':
-      return 'Blog';
+    case 'other':
+      return 'Open in Browser ↗';
+  }
+}
+
+export function getSectionLabel(section: ContentSection): string {
+  switch (section) {
+    case 'videos':
+      return 'Videos';
+    case 'blogs':
+      return 'Blogs';
+    case 'linkedin':
+      return 'LinkedIn';
+    case 'x':
+      return 'X';
+    case 'other':
+      return 'Other';
+    case 'ideas':
+      return 'Ideas';
   }
 }
 
@@ -80,16 +93,6 @@ export function relativeDate(iso: string): string {
   if (diffDay === 1) return 'yesterday';
   if (diffDay < 30) return `${diffDay}d ago`;
   return `${Math.round(diffDay / 30)}mo ago`;
-}
-
-export function formatSnoozeLabel(iso?: string | null): string {
-  if (!iso) return 'Snoozed';
-  const date = new Date(iso);
-  return date.toLocaleDateString('en-US', {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-  });
 }
 
 export function deterministicSeed(input: string): number {

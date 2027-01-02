@@ -1,14 +1,18 @@
-import { detectSourceTypeFromUrl } from '@cuedeck/types';
+import {
+  detectSourceTypeFromUrl,
+  extractDomainFromUrl,
+  getSectionForSourceType,
+} from '@cuedeck/types';
 import type { CapturedPageData } from '@/src/types';
 import { extractLinkedInPost } from './linkedin';
 import { extractXPost } from './x';
 import { extractYouTubeVideo } from './youtube';
-import { extractBlogArticle } from './blog';
+import { extractBlogOrWebLink } from './blog';
 
 export { extractLinkedInPost } from './linkedin';
 export { extractXPost } from './x';
 export { extractYouTubeVideo, extractYouTubeVideoId } from './youtube';
-export { extractBlogArticle } from './blog';
+export { extractBlogArticle, extractBlogOrWebLink } from './blog';
 
 export function extractCurrentPage(
   doc: Document,
@@ -25,8 +29,9 @@ export function extractCurrentPage(
     case 'youtube_short':
       return extractYouTubeVideo(doc, pageUrl, selectedText);
     case 'blog':
+    case 'other':
     default:
-      return extractBlogArticle(doc, pageUrl, selectedText);
+      return extractBlogOrWebLink(doc, pageUrl, selectedText);
   }
 }
 
@@ -40,19 +45,24 @@ export function buildFallbackCapture(
   selectedText?: string,
 ): CapturedPageData {
   const sourceType = detectSourceTypeFromUrl(url);
-  const safeTitle = title?.trim() || url;
+  const section = getSectionForSourceType(sourceType);
+  const domain = extractDomainFromUrl(url);
+  const safeTitle = title?.trim() || domain || url;
+  const excerpt = selectedText?.trim() || undefined;
+
   return {
     url,
     canonicalUrl: url,
+    domain,
     sourceType,
+    section,
     title: safeTitle,
-    previewExcerpt: selectedText?.trim() || undefined,
-    mediaUrls: [],
-    domSnapshotCaptured: false,
-    selectedText: selectedText?.trim() || undefined,
+    savedExcerpt: excerpt,
+    excerptBackupCaptured: Boolean(excerpt),
+    selectedText: excerpt,
     snapshot: {
       title: safeTitle.slice(0, 500),
-      ...(selectedText?.trim() ? { previewExcerpt: selectedText.trim().slice(0, 1000) } : {}),
+      ...(excerpt ? { savedExcerpt: excerpt.slice(0, 10_000) } : {}),
     },
   };
 }

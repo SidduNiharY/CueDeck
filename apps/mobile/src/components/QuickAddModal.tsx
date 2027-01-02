@@ -4,6 +4,7 @@ import {
   Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -12,19 +13,24 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
-import type { ItemStatus } from '@cuedeck/types';
+import { IDEA_PRIORITIES, type IdeaPriority } from '@cuedeck/types';
 import { MOBILE_RADII, type QuietStudioPalette } from '../theme/palette';
+import type { MobileProject } from '../types/mobile';
+import { getSectionLabel, getSourceLabel } from '../utils/format';
 import { parseShareIntentPayload } from '../utils/shareParser';
-import { getSourceLabel } from '../utils/format';
 
 interface QuickAddModalProps {
   visible: boolean;
   palette: QuietStudioPalette;
+  projects: readonly MobileProject[];
   onClose: () => void;
   onSubmit: (payload: {
     url: string;
     title?: string;
-    status: ItemStatus;
+    isIdea: boolean;
+    ideaPriority: IdeaPriority;
+    ideaNotes: string;
+    collectionIds: string[];
     tags: string[];
   }) => Promise<void>;
 }
@@ -32,13 +38,17 @@ interface QuickAddModalProps {
 export function QuickAddModal({
   visible,
   palette,
+  projects,
   onClose,
   onSubmit,
 }: QuickAddModalProps) {
   const [urlInput, setUrlInput] = useState('');
   const [titleInput, setTitleInput] = useState('');
+  const [isIdea, setIsIdea] = useState(false);
+  const [priority, setPriority] = useState<IdeaPriority>('medium');
+  const [quickNote, setQuickNote] = useState('');
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [tagsInput, setTagsInput] = useState('');
-  const [destination, setDestination] = useState<ItemStatus>('inbox');
   const [saving, setSaving] = useState(false);
 
   const parsed = useMemo(
@@ -56,7 +66,7 @@ export function QuickAddModal({
         void Haptics.selectionAsync().catch(() => {});
       }
     } catch {
-      // Ignore clipboard permission denial
+      // Ignore clipboard denial
     }
   };
 
@@ -71,7 +81,10 @@ export function QuickAddModal({
       await onSubmit({
         url: parsed.canonicalUrl,
         title: titleInput.trim() || parsed.title,
-        status: destination,
+        isIdea,
+        ideaPriority: priority,
+        ideaNotes: quickNote.trim(),
+        collectionIds: selectedProjectId ? [selectedProjectId] : [],
         tags,
       });
       void Haptics.notificationAsync(
@@ -79,6 +92,10 @@ export function QuickAddModal({
       ).catch(() => {});
       setUrlInput('');
       setTitleInput('');
+      setIsIdea(false);
+      setPriority('medium');
+      setQuickNote('');
+      setSelectedProjectId(null);
       setTagsInput('');
       onClose();
     } finally {
@@ -97,7 +114,7 @@ export function QuickAddModal({
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={[styles.backdrop, { backgroundColor: palette.bg.overlay }]}
       >
-        <Pressable style={StyleSheet.create({ f: { flex: 1 } }).f} onPress={onClose} />
+        <Pressable style={{ flex: 1 }} onPress={onClose} />
         <View
           style={[
             styles.sheet,
@@ -109,149 +126,275 @@ export function QuickAddModal({
         >
           <View style={styles.headerRow}>
             <Text style={[styles.heading, { color: palette.ink.primary }]}>
-              Quick Capture
+              Quick Save Link
             </Text>
             <Pressable
               onPress={onClose}
               hitSlop={10}
               accessibilityRole="button"
-              accessibilityLabel="Close Quick Capture"
+              accessibilityLabel="Close Quick Save"
             >
               <Ionicons name="close" size={22} color={palette.ink.secondary} />
             </Pressable>
           </View>
 
-          <View style={styles.fieldGroup}>
-            <View style={styles.labelRow}>
-              <Text style={[styles.label, { color: palette.ink.secondary }]}>
-                Link (YouTube, LinkedIn, X, Blog)
-              </Text>
-              <Pressable
-                onPress={handlePasteClipboard}
-                style={[styles.pasteBtn, { backgroundColor: palette.bg.muted }]}
-              >
-                <Ionicons
-                  name="clipboard-outline"
-                  size={12}
-                  color={palette.ink.accent}
-                />
-                <Text style={[styles.pasteText, { color: palette.ink.accent }]}>
-                  Paste
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.scrollBody}
+          >
+            <View style={styles.fieldGroup}>
+              <View style={styles.labelRow}>
+                <Text style={[styles.label, { color: palette.ink.secondary }]}>
+                  URL (Videos, Blogs, LinkedIn, X, Other)
                 </Text>
-              </Pressable>
+                <Pressable
+                  onPress={handlePasteClipboard}
+                  style={[styles.pasteBtn, { backgroundColor: palette.bg.muted }]}
+                >
+                  <Ionicons
+                    name="clipboard-outline"
+                    size={12}
+                    color={palette.ink.accent}
+                  />
+                  <Text style={[styles.pasteText, { color: palette.ink.accent }]}>
+                    Paste
+                  </Text>
+                </Pressable>
+              </View>
+              <TextInput
+                value={urlInput}
+                onChangeText={setUrlInput}
+                placeholder="https://youtube.com/watch?v=... or github.com/..."
+                placeholderTextColor={palette.ink.tertiary}
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="url"
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: palette.bg.canvas,
+                    borderColor: palette.border.strong,
+                    color: palette.ink.primary,
+                  },
+                ]}
+              />
             </View>
-            <TextInput
-              value={urlInput}
-              onChangeText={setUrlInput}
-              placeholder="https://youtube.com/watch?v=..."
-              placeholderTextColor={palette.ink.tertiary}
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="url"
-              style={[
-                styles.input,
-                {
-                  backgroundColor: palette.bg.canvas,
-                  borderColor: palette.border.strong,
-                  color: palette.ink.primary,
-                },
-              ]}
-            />
-          </View>
 
-          {parsed.valid ? (
-            <View
+            {parsed.valid ? (
+              <View
+                style={[
+                  styles.detectedRow,
+                  {
+                    backgroundColor: platformToken.softBg,
+                    borderColor: platformToken.border,
+                  },
+                ]}
+              >
+                <View
+                  style={[styles.dot, { backgroundColor: platformToken.solid }]}
+                />
+                <Text style={[styles.detectedLabel, { color: platformToken.text }]}>
+                  Auto-routed to {getSectionLabel(parsed.section)} (
+                  {getSourceLabel(parsed.sourceType)} · {parsed.domain})
+                </Text>
+              </View>
+            ) : null}
+
+            <View style={styles.fieldGroup}>
+              <Text style={[styles.label, { color: palette.ink.secondary }]}>
+                Optional Title
+              </Text>
+              <TextInput
+                value={titleInput}
+                onChangeText={setTitleInput}
+                placeholder={parsed.valid ? parsed.title : 'Auto-enriched preview title'}
+                placeholderTextColor={palette.ink.tertiary}
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: palette.bg.canvas,
+                    borderColor: palette.border.hairline,
+                    color: palette.ink.primary,
+                  },
+                ]}
+              />
+            </View>
+
+            {/* Save straight to Ideas to Build toggle */}
+            <Pressable
+              onPress={() => {
+                void Haptics.selectionAsync().catch(() => {});
+                setIsIdea((prev) => !prev);
+              }}
               style={[
-                styles.detectedRow,
+                styles.ideaToggleRow,
                 {
-                  backgroundColor: platformToken.softBg,
-                  borderColor: platformToken.border,
+                  backgroundColor: isIdea
+                    ? palette.ink.accentSoft
+                    : palette.bg.canvas,
+                  borderColor: isIdea
+                    ? palette.ink.accent
+                    : palette.border.hairline,
                 },
               ]}
             >
-              <View
-                style={[styles.dot, { backgroundColor: platformToken.solid }]}
+              <Ionicons
+                name={isIdea ? 'bulb' : 'bulb-outline'}
+                size={18}
+                color={isIdea ? palette.ink.accent : palette.ink.secondary}
               />
-              <Text style={[styles.detectedLabel, { color: platformToken.text }]}>
-                Detected {getSourceLabel(parsed.sourceType)} · {parsed.domain}
-              </Text>
-            </View>
-          ) : null}
-
-          <View style={styles.fieldGroup}>
-            <Text style={[styles.label, { color: palette.ink.secondary }]}>
-              Optional Title Override
-            </Text>
-            <TextInput
-              value={titleInput}
-              onChangeText={setTitleInput}
-              placeholder={parsed.valid ? parsed.title : 'Auto-enriched by Go worker'}
-              placeholderTextColor={palette.ink.tertiary}
-              style={[
-                styles.input,
-                {
-                  backgroundColor: palette.bg.canvas,
-                  borderColor: palette.border.hairline,
-                  color: palette.ink.primary,
-                },
-              ]}
-            />
-          </View>
-
-          <View style={styles.fieldGroup}>
-            <Text style={[styles.label, { color: palette.ink.secondary }]}>
-              Tags (comma separated)
-            </Text>
-            <TextInput
-              value={tagsInput}
-              onChangeText={setTagsInput}
-              placeholder="systems, go, weekend"
-              placeholderTextColor={palette.ink.tertiary}
-              autoCapitalize="none"
-              style={[
-                styles.input,
-                {
-                  backgroundColor: palette.bg.canvas,
-                  borderColor: palette.border.hairline,
-                  color: palette.ink.primary,
-                },
-              ]}
-            />
-          </View>
-
-          <View style={styles.destRow}>
-            {(['inbox', 'queued'] as const).map((status) => {
-              const active = destination === status;
-              return (
-                <Pressable
-                  key={status}
-                  onPress={() => setDestination(status)}
+              <View style={{ flex: 1 }}>
+                <Text
                   style={[
-                    styles.destChip,
-                    {
-                      backgroundColor: active
-                        ? palette.ink.accentSoft
-                        : palette.bg.muted,
-                      borderColor: active
-                        ? palette.ink.accent
-                        : palette.border.hairline,
-                    },
+                    styles.ideaToggleTitle,
+                    { color: isIdea ? palette.ink.accent : palette.ink.primary },
                   ]}
                 >
-                  <Text
-                    style={[
-                      styles.destText,
-                      {
-                        color: active ? palette.ink.accent : palette.ink.secondary,
-                      },
-                    ]}
-                  >
-                    {status === 'inbox' ? 'Save to Inbox' : 'Add to Queue'}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
+                  Save straight to Ideas to Build
+                </Text>
+                <Text
+                  style={[styles.ideaToggleSub, { color: palette.ink.tertiary }]}
+                >
+                  Track status, implementation notes & checklist
+                </Text>
+              </View>
+              <Ionicons
+                name={isIdea ? 'checkmark-circle' : 'ellipse-outline'}
+                size={20}
+                color={isIdea ? palette.ink.accent : palette.ink.tertiary}
+              />
+            </Pressable>
+
+            {isIdea ? (
+              <View style={styles.ideaExtras}>
+                <View style={styles.priorityRow}>
+                  {IDEA_PRIORITIES.map((p) => {
+                    const active = priority === p;
+                    const token = palette.ideaPriority[p];
+                    return (
+                      <Pressable
+                        key={p}
+                        onPress={() => setPriority(p)}
+                        style={[
+                          styles.priorityChip,
+                          {
+                            backgroundColor: active ? token.bg : palette.bg.muted,
+                            borderColor: active
+                              ? token.dot
+                              : palette.border.hairline,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.priorityChipText,
+                            {
+                              color: active ? token.text : palette.ink.secondary,
+                            },
+                          ]}
+                        >
+                          {token.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                <TextInput
+                  value={quickNote}
+                  onChangeText={setQuickNote}
+                  placeholder="Why I saved this / How I will build it…"
+                  placeholderTextColor={palette.ink.tertiary}
+                  style={[
+                    styles.input,
+                    {
+                      backgroundColor: palette.bg.canvas,
+                      borderColor: palette.border.hairline,
+                      color: palette.ink.primary,
+                    },
+                  ]}
+                />
+              </View>
+            ) : null}
+
+            {/* Optional Project Selector */}
+            {projects.length > 0 ? (
+              <View style={styles.fieldGroup}>
+                <Text style={[styles.label, { color: palette.ink.secondary }]}>
+                  Project (optional)
+                </Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.projectStrip}
+                >
+                  {projects.map((proj) => {
+                    const active = selectedProjectId === proj.id;
+                    return (
+                      <Pressable
+                        key={proj.id}
+                        onPress={() =>
+                          setSelectedProjectId(active ? null : proj.id)
+                        }
+                        style={[
+                          styles.projectChip,
+                          {
+                            backgroundColor: active
+                              ? palette.ink.accentSoft
+                              : palette.bg.muted,
+                            borderColor: active
+                              ? palette.ink.accent
+                              : palette.border.hairline,
+                          },
+                        ]}
+                      >
+                        <View
+                          style={[
+                            styles.dot,
+                            { backgroundColor: proj.color },
+                          ]}
+                        />
+                        <Text
+                          style={[
+                            styles.projectChipText,
+                            {
+                              color: active
+                                ? palette.ink.accent
+                                : palette.ink.secondary,
+                            },
+                          ]}
+                        >
+                          {proj.name}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            ) : null}
+
+            <View style={styles.fieldGroup}>
+              <Text style={[styles.label, { color: palette.ink.secondary }]}>
+                Tags (comma separated)
+              </Text>
+              <TextInput
+                value={tagsInput}
+                onChangeText={setTagsInput}
+                placeholder="systems, go, ui-craft"
+                placeholderTextColor={palette.ink.tertiary}
+                autoCapitalize="none"
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: palette.bg.canvas,
+                    borderColor: palette.border.hairline,
+                    color: palette.ink.primary,
+                  },
+                ]}
+              />
+            </View>
+          </ScrollView>
 
           <Pressable
             onPress={handleSave}
@@ -278,7 +421,11 @@ export function QuickAddModal({
                 { color: parsed.valid ? '#FAF8F4' : palette.ink.tertiary },
               ]}
             >
-              {saving ? 'Saving…' : 'Capture in <150ms'}
+              {saving
+                ? 'Saving…'
+                : isIdea
+                  ? 'Save to Ideas & Deck'
+                  : 'Save to Deck'}
             </Text>
           </Pressable>
         </View>
@@ -298,6 +445,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     padding: 20,
     gap: 14,
+    maxHeight: '88%',
   },
   headerRow: {
     flexDirection: 'row',
@@ -308,6 +456,9 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: '700',
     letterSpacing: -0.3,
+  },
+  scrollBody: {
+    gap: 12,
   },
   fieldGroup: {
     gap: 6,
@@ -357,20 +508,58 @@ const styles = StyleSheet.create({
   detectedLabel: {
     fontSize: 12,
     fontWeight: '600',
+    flex: 1,
   },
-  destRow: {
+  ideaToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: 11,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+  },
+  ideaToggleTitle: {
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+  ideaToggleSub: {
+    fontSize: 11.5,
+    marginTop: 1,
+  },
+  ideaExtras: {
+    gap: 8,
+  },
+  priorityRow: {
     flexDirection: 'row',
     gap: 8,
   },
-  destChip: {
+  priorityChip: {
     flex: 1,
+    minHeight: 36,
+    borderRadius: 8,
     borderWidth: 1,
-    borderRadius: 9,
-    paddingVertical: 10,
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  destText: {
-    fontSize: 13,
+  priorityChipText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  projectStrip: {
+    gap: 7,
+  },
+  projectChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  projectChipText: {
+    fontSize: 12.5,
     fontWeight: '600',
   },
   submitBtn: {
@@ -380,7 +569,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 7,
-    marginTop: 4,
   },
   submitText: {
     fontSize: 15,

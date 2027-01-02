@@ -4,11 +4,7 @@ export type OfflineMutationKind =
   | 'item.create'
   | 'item.update'
   | 'item.delete'
-  | 'item.snooze'
-  | 'playback.upsert'
-  | 'highlight.create'
-  | 'highlight.update'
-  | 'highlight.delete'
+  | 'item.restore'
   | 'collection.create'
   | 'tag.create';
 
@@ -72,7 +68,7 @@ export class OfflineMutationQueue {
 
   constructor(options: OfflineMutationQueueOptions) {
     this.storage = options.storage;
-    this.storageKey = options.storageKey ?? 'mutation_queue_v1';
+    this.storageKey = options.storageKey ?? 'mutation_queue_v2';
     this.defaultMaxAttempts = options.defaultMaxAttempts ?? 5;
     this.baseRetryDelayMs = options.baseRetryDelayMs ?? 1_500;
     this.maxRetryDelayMs = options.maxRetryDelayMs ?? 60_000;
@@ -115,7 +111,7 @@ export class OfflineMutationQueue {
 
   /**
    * Enqueues a mutation for offline replay.
-   * When `coalesceKey` is provided (e.g., `playback:${itemId}` or `item.update:${itemId}`),
+   * When `coalesceKey` is provided (e.g., `item.update:${itemId}`),
    * an existing pending entry with the same `coalesceKey` is merged instead of duplicated.
    */
   public async enqueue<TPayload extends Record<string, unknown>>(input: {
@@ -167,21 +163,17 @@ export class OfflineMutationQueue {
   }
 
   /**
-   * Convenience helper for coalesced playback progress updates while offline.
+   * Convenience helper for coalesced Idea Panel edits (notes, checklist, status, priority) while offline.
    */
-  public enqueuePlaybackProgress(
+  public enqueueItemUpdate(
     itemId: string,
-    payload: {
-      positionSeconds?: number;
-      scrollPercent?: number;
-      completed?: boolean;
-    },
+    patch: Record<string, unknown>,
   ): Promise<QueuedMutation> {
     return this.enqueue({
-      kind: 'playback.upsert',
+      kind: 'item.update',
       entityId: itemId,
-      coalesceKey: `playback:${itemId}`,
-      payload: { itemId, ...payload },
+      coalesceKey: `item.update:${itemId}`,
+      payload: { itemId, ...patch },
     });
   }
 

@@ -12,7 +12,7 @@ const FALLBACK_THEMES = [
     accent: "#EA7A45",
   },
   {
-    bg: "linear-gradient(155deg, #F5F0E7 0%, #EAE3D5 100%)",
+    bg: "linear-gradient(155deg, #F5F0E7 0%, #E9E2D4 100%)",
     ink: "#1C1917",
     muted: "#57534E",
     accent: "#C2410C",
@@ -32,9 +32,9 @@ const FALLBACK_THEMES = [
 ];
 
 /**
- * Reserved cover slot with shimmer placeholder (safe against cached-image onLoad
- * races via imgRef.complete check) and a collision-free deterministic typographic
- * fallback cover for text-only posts (X threads, minimalist essays).
+ * Reserved cover image slot with cached-image-safe shimmer placeholder and a
+ * calm, minimal typographic fallback card (title + domain + accent dot).
+ * Never mimics any source platform UI (no fake tweets, no LinkedIn chrome).
  */
 export function CoverArtwork({
   item,
@@ -58,13 +58,14 @@ export function CoverArtwork({
     const el = imgRef.current;
     if (el && el.complete && el.naturalWidth > 0) {
       setLoaded(true);
+    } else if (!item.coverUrl) {
+      setLoaded(false);
     }
   }, [item.coverUrl]);
 
   const themeIdx =
-    deterministicSeed(item.id + item.title) % FALLBACK_THEMES.length;
+    deterministicSeed(item.id + item.domain) % FALLBACK_THEMES.length;
   const palette = FALLBACK_THEMES[themeIdx];
-  const hookText = item.threadPosts?.[0]?.text.split("\n")[0] ?? item.title;
 
   return (
     <div
@@ -76,10 +77,9 @@ export function CoverArtwork({
     >
       {hasImage ? (
         isShort ? (
-          /* 9:16 Short framed gracefully inside horizontal card slot */
           <div className="relative h-full w-full flex items-center justify-center bg-[#181513]">
             <img
-              src={item.coverUrl}
+              src={item.coverUrl!}
               alt=""
               aria-hidden="true"
               className="absolute inset-0 h-full w-full object-cover opacity-35 blur-2xl scale-125 pointer-events-none"
@@ -87,7 +87,7 @@ export function CoverArtwork({
             <div className="relative z-10 h-[88%] aspect-[9/16] overflow-hidden rounded-[8px] shadow-[0_8px_24px_rgba(0,0,0,0.45)] ring-1 ring-white/15">
               <img
                 ref={imgRef}
-                src={item.coverUrl}
+                src={item.coverUrl!}
                 alt={item.title}
                 onLoad={() => setLoaded(true)}
                 onError={() => setErrored(true)}
@@ -105,7 +105,7 @@ export function CoverArtwork({
             )}
             <img
               ref={imgRef}
-              src={item.coverUrl}
+              src={item.coverUrl!}
               alt={item.title}
               onLoad={() => setLoaded(true)}
               onError={() => setErrored(true)}
@@ -117,15 +117,12 @@ export function CoverArtwork({
           </>
         )
       ) : (
-        /* Deterministic typographic fallback cover — clear safe zones around card pills */
+        /* Minimal editorial fallback card: title + domain + subtle accent dot */
         <div
-          style={{
-            background: palette.bg,
-            color: palette.ink,
-          }}
+          style={{ background: palette.bg, color: palette.ink }}
           className={cn(
             "fallback-cover-surface relative flex h-full w-full flex-col justify-center",
-            compact ? "items-center p-2" : "px-6 pt-11 pb-11"
+            compact ? "items-center p-2" : "px-6 pt-12 pb-10"
           )}
         >
           <div
@@ -136,41 +133,33 @@ export function CoverArtwork({
             }}
           />
 
-          {!compact && item.authorHandle && (
-            <span
-              className="absolute right-4 top-3.5 font-mono text-[10.5px] opacity-80"
-              style={{ color: palette.muted }}
-            >
-              {item.authorHandle}
-            </span>
-          )}
-
           {!compact ? (
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               <p
-                className="font-serif text-[16.5px] leading-[1.36] tracking-[-0.015em] line-clamp-3"
+                className="font-serif text-[18px] font-medium leading-[1.28] tracking-[-0.02em] line-clamp-3"
                 style={{ color: palette.ink }}
               >
-                “{hookText}”
+                {item.title}
               </p>
-              <p
-                className="font-sans text-[11.5px] font-medium"
-                style={{ color: palette.accent }}
-              >
-                — {item.authorName}
-              </p>
+              <div className="flex items-center gap-2">
+                <span
+                  className="h-1.5 w-1.5 rounded-full shrink-0"
+                  style={{ backgroundColor: palette.accent }}
+                />
+                <span
+                  className="font-mono text-[11px] truncate"
+                  style={{ color: palette.muted }}
+                >
+                  {item.domain}
+                </span>
+              </div>
             </div>
           ) : (
             <span
-              className="font-serif text-[16px] font-medium leading-none"
+              className="font-serif text-[15px] font-medium leading-none"
               style={{ color: palette.ink }}
             >
-              {(item.authorName || "CD")
-                .split(/\s+/)
-                .slice(0, 2)
-                .map((p) => p[0])
-                .join("")
-                .toUpperCase()}
+              {item.domain.slice(0, 2).toUpperCase()}
             </span>
           )}
         </div>

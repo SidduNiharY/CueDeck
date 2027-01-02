@@ -12,7 +12,6 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { z } from 'zod';
 import {
   AuthenticatedUser,
   CurrentUser,
@@ -20,24 +19,16 @@ import {
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import {
-  BatchTriageDto,
-  batchTriageSchema,
   CreateItemDto,
   createItemSchema,
   ListItemsQueryDto,
   listItemsQuerySchema,
-  SnoozeItemDto,
-  snoozeItemSchema,
-  TriageItemDto,
-  triageItemSchema,
+  RestoreItemDto,
+  restoreItemSchema,
   UpdateItemDto,
   updateItemSchema,
 } from './items.dto';
 import { ItemsService } from './items.service';
-
-const autoFadeSchema = z.object({
-  days: z.coerce.number().int().min(1).max(365).optional(),
-});
 
 @Controller('items')
 @UseGuards(JwtAuthGuard)
@@ -61,32 +52,13 @@ export class ItemsController {
     return this.itemsService.findAll(user.userId, query);
   }
 
-  @Post('auto-fade')
-  @HttpCode(HttpStatus.OK)
-  autoFade(
+  @Post('restore')
+  @HttpCode(HttpStatus.CREATED)
+  restore(
     @CurrentUser() user: AuthenticatedUser,
-    @Body(new ZodValidationPipe(autoFadeSchema.optional()))
-    body?: z.infer<typeof autoFadeSchema>,
+    @Body(new ZodValidationPipe(restoreItemSchema)) dto: RestoreItemDto,
   ) {
-    return this.itemsService.runAutoFade(user.userId, body?.days);
-  }
-
-  @Post('batch-triage')
-  @HttpCode(HttpStatus.OK)
-  batchTriageCanonical(
-    @CurrentUser() user: AuthenticatedUser,
-    @Body(new ZodValidationPipe(batchTriageSchema)) dto: BatchTriageDto,
-  ) {
-    return this.itemsService.batchTriage(user.userId, dto);
-  }
-
-  @Post('triage/batch')
-  @HttpCode(HttpStatus.OK)
-  batchTriage(
-    @CurrentUser() user: AuthenticatedUser,
-    @Body(new ZodValidationPipe(batchTriageSchema)) dto: BatchTriageDto,
-  ) {
-    return this.itemsService.batchTriage(user.userId, dto);
+    return this.itemsService.restore(user.userId, dto);
   }
 
   @Get(':id')
@@ -104,29 +76,6 @@ export class ItemsController {
     @Body(new ZodValidationPipe(updateItemSchema)) dto: UpdateItemDto,
   ) {
     return this.itemsService.update(user.userId, id, dto);
-  }
-
-  @Post(':id/triage')
-  @HttpCode(HttpStatus.OK)
-  triage(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param('id', new ParseUUIDPipe()) id: string,
-    @Body(new ZodValidationPipe(triageItemSchema)) dto: TriageItemDto,
-  ) {
-    return this.itemsService.triage(user.userId, id, dto);
-  }
-
-  @Post(':id/snooze')
-  @HttpCode(HttpStatus.OK)
-  snooze(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param('id', new ParseUUIDPipe()) id: string,
-    @Body(new ZodValidationPipe(snoozeItemSchema)) dto: SnoozeItemDto,
-  ) {
-    return this.itemsService.triage(user.userId, id, {
-      status: 'snoozed',
-      snoozedUntil: dto.snoozedUntil,
-    });
   }
 
   @Delete(':id')

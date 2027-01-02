@@ -9,8 +9,10 @@ import (
 	"github.com/cuedeck/worker/internal/model"
 )
 
-// SocialExtractor handles LinkedIn and X (Twitter) captures, preferring browser extension
-// DOM payloads (rawText, authorName, mediaUrls) with OpenGraph/oEmbed fallback.
+// SocialExtractor handles LinkedIn and X links in CueDeck v2.
+// Accepts lightweight extension/share snapshots (title, authorName, coverUrl, savedExcerpt)
+// with clean OpenGraph / X oEmbed fallback when saved URL-only. Never archives carousels or
+// unrolls threads in v2.
 type SocialExtractor struct {
 	fetcher *Fetcher
 }
@@ -20,58 +22,56 @@ func NewSocialExtractor(fetcher *Fetcher) *SocialExtractor {
 	return &SocialExtractor{fetcher: fetcher}
 }
 
-// Extract enriches a LinkedIn or X item.
+// Extract enriches a LinkedIn or X preview card.
 func (e *SocialExtractor) Extract(ctx context.Context, job model.IngestJob) (*Result, error) {
 	source := job.SourceType
 	if source != model.SourceLinkedIn && source != model.SourceX {
 		source = DetectSourceType(job.URL)
 	}
 	canonical := CanonicalizeURL(job.URL)
+	domain := DomainName(canonical)
+	if domain == "" {
+		if source == model.SourceLinkedIn {
+			domain = "linkedin.com"
+		} else {
+			domain = "x.com"
+		}
+	}
 
 	res := &Result{
 		SourceType:      source,
 		CanonicalURL:    canonical,
+		Domain:          domain,
 		Title:           strings.TrimSpace(job.Title),
 		AuthorName:      strings.TrimSpace(job.AuthorName),
 		AuthorHandle:    strings.TrimSpace(job.AuthorHandle),
 		AuthorAvatarURL: strings.TrimSpace(job.AuthorAvatarURL),
 		CoverURL:        strings.TrimSpace(job.CoverURL),
-		MediaURLs:       uniqueStrings(job.MediaURLs),
+		SavedExcerpt:    BuildSavedExcerpt(job.SavedExcerpt, job.RawText),
 	}
 
-	// Primary path: Browser Extension DOM snapshot payload.
-	if rawText := strings.TrimSpace(job.RawText); rawText != "" {
-		res.ReaderMarkdown = formatSocialMarkdown(source, rawText, res.AuthorName, res.AuthorHandle)
-		rt := EstimateReadTimeSeconds(rawText)
-		res.ReadTimeSeconds = &rt
-		res.PreviewExcerpt = BuildExcerpt(rawText, res.Title)
-		if res.Title == "" {
-			res.Title = deriveSocialTitle(source, res.AuthorName, rawText)
-		}
-		if res.CoverURL == "" && len(res.MediaURLs) > 0 {
-			res.CoverURL = res.MediaURLs[0]
+	// Fast path: extension or share sheet already supplied a lightweight snapshot.
+	if res.SavedExcerpt != "" && res.Title != "" {
+		if res.AuthorHandle == "" && source == model.SourceX {
+			res.AuthorHandle = extractHandleFromURL(canonical)
 		}
 		return res, nil
 	}
 
-	// Fallback path for X: public oEmbed endpoint (no API key required).
+	// Fallback for X: public oEmbed (zero key required).
 	if source == model.SourceX {
 		if oe, err := e.fetchXOEmbed(ctx, canonical); err == nil {
 			res.AuthorName = firstNonEmpty(res.AuthorName, oe.AuthorName)
 			if res.AuthorHandle == "" && oe.AuthorURL != "" {
 				res.AuthorHandle = extractHandleFromURL(oe.AuthorURL)
 			}
-			text := stripBasicHTML(oe.HTML)
-			if text != "" {
-				res.ReaderMarkdown = formatSocialMarkdown(source, text, res.AuthorName, res.AuthorHandle)
-				rt := EstimateReadTimeSeconds(text)
-				res.ReadTimeSeconds = &rt
-				res.PreviewExcerpt = BuildExcerpt(text, res.Title)
+			if text := stripBasicHTML(oe.HTML); text != "" && res.SavedExcerpt == "" {
+				res.SavedExcerpt = BuildSavedExcerpt(text, "")
 			}
 		}
 	}
 
-	// Fallback path: OpenGraph meta extraction from rawHtml or live URL.
+	// Fallback: OpenGraph metadata from rawHtml or live URL.
 	var htmlBytes []byte
 	if strings.TrimSpace(job.RawHTML) != "" {
 		htmlBytes = []byte(job.RawHTML)
@@ -84,32 +84,21 @@ func (e *SocialExtractor) Extract(ctx context.Context, job model.IngestJob) (*Re
 			res.Title = firstNonEmpty(res.Title, meta.Title)
 			res.AuthorName = firstNonEmpty(res.AuthorName, meta.Author)
 			res.CoverURL = firstNonEmpty(res.CoverURL, meta.ImageURL)
-			if res.PreviewExcerpt == "" {
-				res.PreviewExcerpt = BuildExcerpt(meta.Description, res.Title)
-			}
-			if res.ReaderMarkdown == "" && meta.Description != "" {
-				res.ReaderMarkdown = formatSocialMarkdown(source, meta.Description, res.AuthorName, res.AuthorHandle)
-				rt := EstimateReadTimeSeconds(meta.Description)
-				res.ReadTimeSeconds = &rt
+			if res.SavedExcerpt == "" {
+				res.SavedExcerpt = BuildSavedExcerpt(meta.Description, "")
 			}
 		}
-	}
-
-	if res.CoverURL == "" && len(res.MediaURLs) > 0 {
-		res.CoverURL = res.MediaURLs[0]
 	}
 
 	if res.AuthorHandle == "" && source == model.SourceX {
 		res.AuthorHandle = extractHandleFromURL(canonical)
 	}
 	if res.Title == "" {
-		res.Title = deriveSocialTitle(source, res.AuthorName, res.PreviewExcerpt)
+		res.Title = deriveSocialTitle(source, res.AuthorName, res.SavedExcerpt)
 	}
-	if res.ReaderMarkdown == "" {
-		// LinkedIn/X login walls often block anonymous HTTP fetches; mark partial
-		// cleanly so fallback typographic cover still renders beautifully.
+	if res.SavedExcerpt == "" {
 		res.Partial = true
-		res.PartialReason = "saved URL-only without DOM snapshot; login wall limited server preview"
+		res.PartialReason = "saved URL-only without snapshot; login wall limited preview metadata"
 	}
 	return res, nil
 }
@@ -133,33 +122,12 @@ func (e *SocialExtractor) fetchXOEmbed(ctx context.Context, tweetURL string) (*x
 	return &out, nil
 }
 
-func formatSocialMarkdown(source model.SourceType, rawText, author, handle string) string {
-	text := strings.TrimSpace(rawText)
-	if text == "" {
-		return ""
-	}
-	// Preserve multi-tweet threads cleanly separated by horizontal rules when delimited.
-	if source == model.SourceX && strings.Contains(text, "\n---\n") {
-		parts := strings.Split(text, "\n---\n")
-		var clean []string
-		for _, p := range parts {
-			if t := strings.TrimSpace(p); t != "" {
-				clean = append(clean, t)
-			}
+func deriveSocialTitle(source model.SourceType, author, excerpt string) string {
+	if snippet := BuildSavedExcerpt(excerpt, ""); snippet != "" {
+		r := []rune(snippet)
+		if len(r) > 72 {
+			return strings.TrimSpace(string(r[:71])) + "…"
 		}
-		return strings.Join(clean, "\n\n---\n\n")
-	}
-	_ = author
-	_ = handle
-	return text
-}
-
-func deriveSocialTitle(source model.SourceType, author, body string) string {
-	snippet := BuildExcerpt(body, "")
-	if len([]rune(snippet)) > 72 {
-		snippet = strings.TrimSpace(string([]rune(snippet)[:71])) + "…"
-	}
-	if snippet != "" {
 		return snippet
 	}
 	if author != "" {
@@ -171,7 +139,7 @@ func deriveSocialTitle(source model.SourceType, author, body string) string {
 	if source == model.SourceLinkedIn {
 		return "Saved LinkedIn Post"
 	}
-	return "Saved X Thread"
+	return "Saved X Post"
 }
 
 func extractHandleFromURL(raw string) string {

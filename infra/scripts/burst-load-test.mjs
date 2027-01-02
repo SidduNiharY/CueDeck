@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 /**
- * CueDeck Burst Load Test (Zero-Dependency Node 20 Script)
+ * CueDeck v2 Burst Load Test (Zero-Dependency Node 20 Script)
  *
- * Fires 200 multi-platform URL save requests (YouTube, Blog, X, LinkedIn) at
- * http://localhost:4000/api/v1/items, verifies p50/p95/p99 save latency (<150ms SLO),
- * and polls ingestion completion plus RabbitMQ & Prometheus telemetry.
+ * Fires 200 multi-source URL save requests (YouTube, YouTube Shorts, Blog,
+ * LinkedIn, X, and Other links — including Idea-to-Build saves with notes &
+ * priority) at http://localhost:4000/api/v1/items, verifies p50/p95/p99 save
+ * latency (<150ms SLO), and polls ingestion completion plus RabbitMQ &
+ * Prometheus telemetry.
  *
  * Usage:
  *   node infra/scripts/burst-load-test.mjs
@@ -82,22 +84,24 @@ function parseArgs(argv) {
 }
 
 function printUsage() {
-  console.log(`CueDeck Burst Load Test (Node 20+, zero dependencies)
+  console.log(`CueDeck v2 Burst Load Test (Node 20+, zero dependencies)
 
 Options:
-  --count=200                              Number of URL save requests to fire (default: 200)
-  --concurrency=20                         Concurrent in-flight requests (default: 20)
-  --api-url=http://localhost:4000/api/v1   CueDeck API base URL
+  --count=200                                Number of URL save requests to fire (default: 200)
+  --concurrency=20                           Concurrent in-flight requests (default: 20)
+  --api-url=http://localhost:4000/api/v1     CueDeck API base URL
   --rabbitmq-mgmt-url=http://localhost:15672 RabbitMQ Management HTTP URL
-  --prometheus-url=http://localhost:9090   Prometheus base URL
-  --email=loadtest@cuedeck.dev             Auth email (auto-register or login)
-  --password=...                           Auth password
-  --token=...                              Optional pre-existing Bearer JWT
-  --target-p99-ms=150                      SLO threshold in ms (default: 150)
-  --poll-timeout-sec=60                    Max seconds to poll async ingestion completion (0 skips)
-  --dry-run                                Validate payload generation & stats without network calls
+  --prometheus-url=http://localhost:9090     Prometheus base URL
+  --email=loadtest@cuedeck.dev               Auth email (auto-register or login)
+  --password=...                             Auth password
+  --token=...                                Optional pre-existing Bearer JWT
+  --target-p99-ms=150                        SLO threshold in ms (default: 150)
+  --poll-timeout-sec=60                      Max seconds to poll async ingestion completion (0 skips)
+  --dry-run                                  Validate payload generation & stats without network calls
 `);
 }
+
+const IDEA_PRIORITIES = ["high", "medium", "low"];
 
 const SAMPLE_SOURCES = [
   {
@@ -116,6 +120,28 @@ const SAMPLE_SOURCES = [
         sourceType: "youtube",
         title: `Systems Architecture Deep Dive #${index + 1}`,
         authorName: "CueDeck Engineering Talks",
+        savedExcerpt:
+          "Architectural walkthrough covering durable queues, permanent cover archiving, and instant Meilisearch indexing.",
+      };
+    },
+  },
+  {
+    platform: "youtube_short",
+    buildPayload(runId, index) {
+      const shortIds = [
+        "kJQP7kiw5Fk",
+        "3JZ_D3ELwOQ",
+        "fJ9rUzIMcZQ",
+        "L_jWHffIx5E",
+      ];
+      const sid = shortIds[index % shortIds.length];
+      return {
+        url: `https://www.youtube.com/shorts/${sid}?cuedeck_burst=${runId}_${index}`,
+        sourceType: "youtube_short",
+        title: `60-Second Postgres Index Trick #${index + 1}`,
+        authorName: "CueDeck Quick Tips",
+        savedExcerpt:
+          "Use partial GIN indexes to keep multi-tenant search queries under 10ms without bloating write throughput.",
       };
     },
   },
@@ -125,7 +151,7 @@ const SAMPLE_SOURCES = [
       const slugs = [
         "distributed-queues-with-rabbitmq",
         "webp-cover-pipelines-in-go",
-        "meilisearch-transcript-indexing",
+        "meilisearch-media-items-indexing",
         "offline-first-delta-sync",
         "keda-autoscaling-burst-workers",
       ];
@@ -135,19 +161,8 @@ const SAMPLE_SOURCES = [
         sourceType: "blog",
         title: `Engineering Note: ${slug.replace(/-/g, " ")} (#${index + 1})`,
         authorName: "CueDeck Staff Engineering",
-      };
-    },
-  },
-  {
-    platform: "x",
-    buildPayload(runId, index) {
-      return {
-        url: `https://x.com/cuedeck_eng/status/${1800000000000000000n + BigInt(index)}?burst=${runId}_${index}`,
-        sourceType: "x",
-        title: `Thread: Scaling Go media workers with KEDA (#${index + 1})`,
-        authorName: "@cuedeck_eng",
-        rawText:
-          "1/ Decoupling save latency (<150ms) from WebP cover archiving and transcript indexing via RabbitMQ queues keeps capture instant across iOS, Android, macOS, and Web.",
+        savedExcerpt:
+          "A concise breakdown of decoupling <150ms link capture from asynchronous cover optimization and full-text search indexing.",
       };
     },
   },
@@ -159,8 +174,41 @@ const SAMPLE_SOURCES = [
         sourceType: "linkedin",
         title: `How we eliminated broken bookmark previews with MinIO + WebP (#${index + 1})`,
         authorName: "CueDeck Architecture Team",
-        rawText:
-          "Third-party CDN URLs expire quickly on social platforms. Archiving permanent WebP covers + blurhash placeholders in object storage makes every card crisp forever.",
+        savedExcerpt:
+          "Third-party CDN URLs expire quickly on social platforms. Archiving permanent covers and blurhash placeholders keeps every card crisp forever.",
+      };
+    },
+  },
+  {
+    platform: "x",
+    buildPayload(runId, index) {
+      return {
+        url: `https://x.com/cuedeck_eng/status/${1800000000000000000n + BigInt(index)}?burst=${runId}_${index}`,
+        sourceType: "x",
+        title: `Scaling Go media workers with KEDA (#${index + 1})`,
+        authorName: "@cuedeck_eng",
+        savedExcerpt:
+          "Decoupling save latency (<150ms) from permanent cover archiving and media_items indexing via RabbitMQ queues keeps capture instant across devices.",
+      };
+    },
+  },
+  {
+    platform: "other",
+    buildPayload(runId, index) {
+      const resources = [
+        "https://github.com/kedacore/keda",
+        "https://docs.meilisearch.com/reference/api/search",
+        "https://orm.drizzle.team/docs/overview",
+        "https://v2.tauri.app/start/",
+      ];
+      const base = resources[index % resources.length];
+      return {
+        url: `${base}?cuedeck_burst=${runId}_${index}`,
+        sourceType: "other",
+        title: `Reference Tooling & Docs Link #${index + 1}`,
+        authorName: "Open Source Docs",
+        savedExcerpt:
+          "Saved reference documentation and implementation blueprint for upcoming CueDeck platform features.",
       };
     },
   },
@@ -170,10 +218,25 @@ function buildBurstPayloads(count, runId) {
   const payloads = [];
   for (let i = 0; i < count; i += 1) {
     const source = SAMPLE_SOURCES[i % SAMPLE_SOURCES.length];
+    const body = source.buildPayload(runId, i);
+    const isIdea = i % 3 === 0;
+
+    if (isIdea) {
+      body.isIdea = true;
+      body.ideaPriority = IDEA_PRIORITIES[i % IDEA_PRIORITIES.length];
+      body.ideaNotes = `Implement this pattern in CueDeck v2 benchmark run ${runId} (item #${i + 1}).`;
+      if (i % 6 === 0) {
+        body.repoUrl = `https://github.com/cuedeck/experiments/tree/main/idea-${i + 1}`;
+      }
+    } else {
+      body.isIdea = false;
+    }
+
     payloads.push({
       index: i,
       platform: source.platform,
-      body: source.buildPayload(runId, i),
+      isIdea,
+      body,
     });
   }
   return payloads;
@@ -213,7 +276,6 @@ async function authenticate(cfg) {
   const loginUrl = `${cfg.apiUrl}/auth/login`;
   const registerUrl = `${cfg.apiUrl}/auth/register`;
 
-  // Try login first
   let res = await fetch(loginUrl, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -221,7 +283,6 @@ async function authenticate(cfg) {
   });
 
   if (!res.ok) {
-    // Attempt registration if user does not exist yet
     res = await fetch(registerUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -287,6 +348,7 @@ async function runBurst(cfg, token, payloads) {
         results[idx] = {
           index: task.index,
           platform: task.platform,
+          isIdea: task.isIdea,
           ok: res.ok,
           status: res.status,
           elapsedMs,
@@ -297,6 +359,7 @@ async function runBurst(cfg, token, payloads) {
         results[idx] = {
           index: task.index,
           platform: task.platform,
+          isIdea: task.isIdea,
           ok: false,
           status: 0,
           elapsedMs,
@@ -472,11 +535,13 @@ async function main() {
     acc[p.platform] = (acc[p.platform] || 0) + 1;
     return acc;
   }, {});
+  const ideasCount = payloads.filter((p) => p.isIdea).length;
 
-  console.log("=== CueDeck Burst Load Test ===");
+  console.log("=== CueDeck v2 Burst Load Test ===");
   console.log(`Target API:   ${cfg.apiUrl}/items`);
   console.log(`Requests:     ${cfg.count} (concurrency=${cfg.concurrency})`);
-  console.log(`Distribution: ${JSON.stringify(byPlatform)}`);
+  console.log(`Sources:      ${JSON.stringify(byPlatform)}`);
+  console.log(`Intents:      ideas=${ideasCount}, watch_or_read_once=${cfg.count - ideasCount}`);
   console.log(`SLO Target:   p99 < ${cfg.targetP99Ms}ms`);
 
   if (cfg.dryRun) {
@@ -486,7 +551,8 @@ async function main() {
     console.log(
       `  sample p50=${stats.p50.toFixed(1)}ms p95=${stats.p95.toFixed(1)}ms p99=${stats.p99.toFixed(1)}ms`
     );
-    console.log(`  sample payload[0]: ${JSON.stringify(payloads[0].body)}`);
+    console.log(`  sample idea payload[0]:     ${JSON.stringify(payloads[0].body)}`);
+    console.log(`  sample standard payload[5]: ${JSON.stringify(payloads[5].body)}`);
     process.exit(0);
   }
 
@@ -498,13 +564,14 @@ async function main() {
 
   const succeeded = results.filter((r) => r.ok);
   const failed = results.filter((r) => !r.ok);
+  const ideaSucceeded = succeeded.filter((r) => r.isIdea).length;
   const allLatencies = results.map((r) => r.elapsedMs);
   const stats = computeLatencyStats(allLatencies);
   const rps = (results.length / (totalElapsedMs / 1000)).toFixed(1);
 
   console.log("\n=== Save API Burst Results ===");
   console.log(`Total time:   ${(totalElapsedMs / 1000).toFixed(2)}s (${rps} req/s)`);
-  console.log(`Succeeded:    ${succeeded.length}/${results.length}`);
+  console.log(`Succeeded:    ${succeeded.length}/${results.length} (ideas=${ideaSucceeded})`);
   console.log(`Failed:       ${failed.length}/${results.length}`);
   console.log(`Latency min:  ${stats.min.toFixed(1)} ms`);
   console.log(`Latency mean: ${stats.mean.toFixed(1)} ms`);

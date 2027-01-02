@@ -31,6 +31,7 @@ const config: Config = {
         linkedin: "var(--brand-linkedin)",
         blog: "var(--brand-blog)",
         xbrand: "var(--brand-x)",
+        other: "var(--brand-other)",
       },
       fontFamily: {
         sans: ["var(--font-inter)", "system-ui", "-apple-system", "sans-serif"],

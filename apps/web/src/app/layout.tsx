@@ -3,9 +3,9 @@ import "./globals.css";
 import { CueDeckProvider } from "@/lib/store";
 
 export const metadata: Metadata = {
-  title: "CueDeck — Quiet Media Queue & Highlights Studio",
+  title: "CueDeck — Visual Bookmark Deck & Ideas Studio",
   description:
-    "Cross-platform personal media inbox, distraction-free reader & YouTube studio player, archived covers, and universal text + timestamp highlights.",
+    "Quiet visual bookmark deck with dedicated sections (Videos, Blogs, LinkedIn, X, Other), direct native redirects, and actionable Ideas to Build.",
 };
 
 export const viewport: Viewport = {

@@ -2,50 +2,72 @@
 
 import React, { useEffect, useState } from "react";
 import {
-  Archive,
-  Bookmark,
-  Clock,
+  BookOpen,
   FolderPlus,
+  Globe,
   Hash,
-  Highlighter,
-  Inbox,
   Keyboard,
+  Lightbulb,
   Menu,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
+  Play,
   Plus,
+  RotateCcw,
   Search,
-  Snowflake,
   Sun,
   User,
   X,
 } from "lucide-react";
 import { useCueDeck } from "@/lib/store";
-import type { SidebarSection } from "@/lib/types";
-import { cn, getInitials } from "@/lib/utils";
+import type { ContentSection } from "@/lib/types";
+import { cn, getInitials, matchesSection } from "@/lib/utils";
 import { CueDeckMark } from "./BrandMarks";
-import { FeedView } from "./FeedView";
-import { HighlightsVault } from "./HighlightsVault";
-import { ReaderView } from "./ReaderView";
-import { YouTubeStudio } from "./YouTubeStudio";
+import { DeckView } from "./DeckView";
+import { IdeaPanel } from "./IdeaPanel";
 import { CommandPalette } from "./CommandPalette";
 import { QuickCaptureModal } from "./QuickCaptureModal";
 import { ShortcutsModal } from "./ShortcutsModal";
 import { AuthModal } from "./AuthModal";
 import { ToastStack } from "./ToastStack";
 
-const NAV_ITEMS: {
-  id: SidebarSection;
+function XIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      className={cn("h-4 w-4 fill-current", className)}
+    >
+      <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+    </svg>
+  );
+}
+
+function LinkedInIcon({ className }: { className?: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "inline-flex h-4 w-4 items-center justify-center font-sans text-[12px] font-bold leading-none tracking-tight",
+        className
+      )}
+    >
+      in
+    </span>
+  );
+}
+
+const SECTION_NAV: {
+  id: ContentSection;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
-  { id: "inbox", label: "Inbox", icon: Inbox },
-  { id: "queued", label: "Queue", icon: Bookmark },
-  { id: "snoozed", label: "Snoozed", icon: Clock },
-  { id: "archived", label: "Archive", icon: Archive },
-  { id: "cold", label: "Cold Storage", icon: Snowflake },
-  { id: "vault", label: "Highlights Vault", icon: Highlighter },
+  { id: "videos", label: "Videos", icon: Play },
+  { id: "blogs", label: "Blogs", icon: BookOpen },
+  { id: "linkedin", label: "LinkedIn", icon: LinkedInIcon },
+  { id: "x", label: "X", icon: XIcon },
+  { id: "other", label: "Other Links", icon: Globe },
 ];
 
 export function AppShell() {
@@ -56,7 +78,6 @@ export function AppShell() {
     connectionState,
     toggleDemoMode,
     items,
-    highlights,
     collections,
     allTags,
     activeSection,
@@ -65,9 +86,9 @@ export function AppShell() {
     setActiveCollectionId,
     activeTag,
     setActiveTag,
-    activeItemId,
-    activeItemSeekSec,
+    activePanelItemId,
     addCollection,
+    resetDemoData,
     setCommandOpen,
     setCaptureOpen,
     setShortcutsOpen,
@@ -83,11 +104,11 @@ export function AppShell() {
   const [newColOpen, setNewColOpen] = useState(false);
   const [newColName, setNewColName] = useState("");
 
-  const activeItem = activeItemId
-    ? items.find((i) => i.id === activeItemId) ?? null
+  const activePanelItem = activePanelItemId
+    ? items.find((i) => i.id === activePanelItemId) ?? null
     : null;
 
-  // Global keyboard shortcuts (Cmd/Ctrl+K, N, T, H, ?)
+  // Global keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -96,7 +117,6 @@ export function AppShell() {
         return;
       }
 
-      // Skip single-key shortcuts when typing inside inputs or modals are open
       const target = e.target as HTMLElement | null;
       const inInput =
         target &&
@@ -105,7 +125,9 @@ export function AppShell() {
           target.tagName === "SELECT" ||
           target.isContentEditable);
       if (inInput || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (activeItem || isCommandOpen || isCaptureOpen || isAuthOpen) return;
+      if (activePanelItem || isCommandOpen || isCaptureOpen || isAuthOpen) {
+        return;
+      }
 
       if (e.key === "n" || e.key === "N") {
         e.preventDefault();
@@ -113,9 +135,6 @@ export function AppShell() {
       } else if (e.key === "t" || e.key === "T") {
         e.preventDefault();
         toggleTheme();
-      } else if (e.key === "h" || e.key === "H") {
-        e.preventDefault();
-        setActiveSection("vault");
       } else if (e.key === "?") {
         e.preventDefault();
         setShortcutsOpen(!isShortcutsOpen);
@@ -124,7 +143,7 @@ export function AppShell() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [
-    activeItem,
+    activePanelItem,
     isCommandOpen,
     isCaptureOpen,
     isShortcutsOpen,
@@ -132,17 +151,16 @@ export function AppShell() {
     setCommandOpen,
     setCaptureOpen,
     setShortcutsOpen,
-    setActiveSection,
     toggleTheme,
   ]);
 
-  const counts: Record<SidebarSection, number> = {
-    inbox: items.filter((i) => i.status === "inbox").length,
-    queued: items.filter((i) => i.status === "queued").length,
-    snoozed: items.filter((i) => i.status === "snoozed").length,
-    archived: items.filter((i) => i.status === "archived").length,
-    cold: items.filter((i) => i.status === "cold").length,
-    vault: highlights.length,
+  const sectionCounts: Record<ContentSection, number> = {
+    videos: items.filter((i) => matchesSection(i, "videos")).length,
+    blogs: items.filter((i) => matchesSection(i, "blogs")).length,
+    linkedin: items.filter((i) => matchesSection(i, "linkedin")).length,
+    x: items.filter((i) => matchesSection(i, "x")).length,
+    other: items.filter((i) => matchesSection(i, "other")).length,
+    ideas: items.filter((i) => matchesSection(i, "ideas")).length,
   };
 
   const handleCreateCollection = (e: React.FormEvent) => {
@@ -165,7 +183,7 @@ export function AppShell() {
 
     return (
       <div className="flex h-full flex-col">
-        {/* Brand Row */}
+        {/* Brand Header */}
         <div
           className={cn(
             "flex h-14 shrink-0 items-center border-b border-hairline",
@@ -175,7 +193,7 @@ export function AppShell() {
           <button
             type="button"
             onClick={() => {
-              setActiveSection("inbox");
+              setActiveSection("videos");
               setMobileMenuOpen(false);
             }}
             className="flex items-center gap-2.5 min-w-0 text-left"
@@ -212,7 +230,6 @@ export function AppShell() {
           )}
         </div>
 
-        {/* Expand toggle when collapsed */}
         {narrow && (
           <div className="flex justify-center pt-2.5">
             <button
@@ -235,7 +252,7 @@ export function AppShell() {
               setCaptureOpen(true);
               setMobileMenuOpen(false);
             }}
-            title="Quick Capture (N)"
+            title="Save Link (N)"
             className={cn(
               "pressable flex w-full items-center justify-center gap-2 rounded-[10px] bg-accent text-white shadow-sm hover:bg-accent-hover",
               narrow ? "h-9 w-9 mx-auto p-0" : "px-3 py-2 text-[13px] font-semibold"
@@ -244,7 +261,7 @@ export function AppShell() {
             <Plus className="h-4 w-4 shrink-0" />
             {!narrow && (
               <>
-                <span className="flex-1 text-left">Quick Capture</span>
+                <span className="flex-1 text-left">Save Link</span>
                 <kbd className="rounded bg-white/20 px-1.5 py-0.5 font-mono text-[10px]">
                   N
                 </kbd>
@@ -253,73 +270,139 @@ export function AppShell() {
           </button>
         </div>
 
-        {/* Primary Library Navigation */}
+        {/* Dedicated Sections Navigation */}
         <nav
-          aria-label="Library navigation"
+          aria-label="Sections navigation"
           className="flex-1 overflow-y-auto quiet-scroll px-2.5 py-4 space-y-6"
         >
-          <div className="space-y-0.5">
-            {NAV_ITEMS.map((nav) => {
-              const Icon = nav.icon;
-              const active =
-                activeSection === nav.id &&
-                !activeCollectionId &&
-                !activeTag;
-              return (
-                <button
-                  key={nav.id}
-                  type="button"
-                  onClick={() => {
-                    setActiveSection(nav.id);
-                    setMobileMenuOpen(false);
-                  }}
-                  title={narrow ? `${nav.label} (${counts[nav.id]})` : undefined}
-                  className={cn(
-                    "pressable flex w-full items-center rounded-[9px] text-[13px] font-medium transition-colors",
-                    narrow
-                      ? "justify-center p-2"
-                      : "justify-between px-2.5 py-1.5",
-                    active
-                      ? "bg-accent-soft text-accent"
-                      : "text-ink-secondary hover:bg-muted/70 hover:text-ink-primary"
-                  )}
-                >
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    <Icon
-                      className={cn(
-                        "h-4 w-4 shrink-0",
-                        active ? "text-accent" : "text-ink-tertiary"
-                      )}
-                    />
-                    {!narrow && <span className="truncate">{nav.label}</span>}
-                  </span>
-                  {!narrow && (
-                    <span
-                      className={cn(
-                        "font-mono text-[11px] tabular",
-                        active ? "text-accent font-semibold" : "text-ink-tertiary"
-                      )}
-                    >
-                      {counts[nav.id]}
+          {/* Sections */}
+          <div>
+            {!narrow && (
+              <span className="block px-2.5 mb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-ink-tertiary">
+                Sections
+              </span>
+            )}
+            <div className="space-y-0.5">
+              {SECTION_NAV.map((nav) => {
+                const Icon = nav.icon;
+                const active =
+                  activeSection === nav.id &&
+                  !activeCollectionId &&
+                  !activeTag;
+                return (
+                  <button
+                    key={nav.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveSection(nav.id);
+                      setMobileMenuOpen(false);
+                    }}
+                    title={
+                      narrow ? `${nav.label} (${sectionCounts[nav.id]})` : undefined
+                    }
+                    className={cn(
+                      "pressable flex w-full items-center rounded-[9px] text-[13px] font-medium transition-colors",
+                      narrow
+                        ? "justify-center p-2"
+                        : "justify-between px-2.5 py-1.5",
+                      active
+                        ? "bg-accent-soft text-accent"
+                        : "text-ink-secondary hover:bg-muted/70 hover:text-ink-primary"
+                    )}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Icon
+                        className={cn(
+                          "h-4 w-4 shrink-0",
+                          active ? "text-accent" : "text-ink-tertiary"
+                        )}
+                      />
+                      {!narrow && <span className="truncate">{nav.label}</span>}
                     </span>
-                  )}
-                </button>
-              );
-            })}
+                    {!narrow && (
+                      <span
+                        className={cn(
+                          "font-mono text-[11px] tabular",
+                          active ? "text-accent font-semibold" : "text-ink-tertiary"
+                        )}
+                      >
+                        {sectionCounts[nav.id]}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          {/* Collections */}
+          {/* Workspace: Ideas to Build */}
+          <div>
+            {!narrow && (
+              <span className="block px-2.5 mb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-ink-tertiary">
+                Workspace
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setActiveSection("ideas");
+                setMobileMenuOpen(false);
+              }}
+              title={
+                narrow ? `Ideas to Build (${sectionCounts.ideas})` : undefined
+              }
+              className={cn(
+                "pressable flex w-full items-center rounded-[9px] text-[13px] font-medium transition-colors",
+                narrow
+                  ? "justify-center p-2"
+                  : "justify-between px-2.5 py-1.5",
+                activeSection === "ideas" && !activeCollectionId && !activeTag
+                  ? "bg-accent-soft text-accent"
+                  : "text-ink-secondary hover:bg-muted/70 hover:text-ink-primary"
+              )}
+            >
+              <span className="flex items-center gap-2.5 min-w-0">
+                <Lightbulb
+                  className={cn(
+                    "h-4 w-4 shrink-0",
+                    activeSection === "ideas" &&
+                      !activeCollectionId &&
+                      !activeTag
+                      ? "text-accent fill-current"
+                      : "text-ink-tertiary"
+                  )}
+                />
+                {!narrow && <span className="truncate">Ideas to Build</span>}
+              </span>
+              {!narrow && (
+                <span
+                  className={cn(
+                    "rounded-full px-1.5 py-px font-mono text-[10.5px] tabular",
+                    activeSection === "ideas" &&
+                      !activeCollectionId &&
+                      !activeTag
+                      ? "bg-accent/15 text-accent font-semibold"
+                      : "bg-surface/80 text-ink-secondary"
+                  )}
+                >
+                  {sectionCounts.ideas}
+                </span>
+              )}
+            </button>
+          </div>
+
+          {/* Projects (custom folders) */}
           {!narrow && (
             <div>
               <div className="flex items-center justify-between px-2.5 mb-1.5">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-tertiary">
-                  Collections
+                <span className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-ink-tertiary">
+                  Projects
                 </span>
                 <button
                   type="button"
                   onClick={() => setNewColOpen((v) => !v)}
-                  aria-label="New collection"
-                  title="New collection"
+                  aria-label="New project"
+                  title="New project"
                   className="rounded p-0.5 text-ink-tertiary hover:bg-muted hover:text-ink-primary"
                 >
                   <FolderPlus className="h-3.5 w-3.5" />
@@ -333,7 +416,7 @@ export function AppShell() {
                     autoFocus
                     value={newColName}
                     onChange={(e) => setNewColName(e.target.value)}
-                    placeholder="Collection name…"
+                    placeholder="Project name…"
                     className="w-full rounded-[8px] border border-accent bg-surface px-2.5 py-1 text-[12.5px] focus:outline-none"
                   />
                 </form>
@@ -342,7 +425,7 @@ export function AppShell() {
               <div className="space-y-0.5">
                 {collections.map((col) => {
                   const active = activeCollectionId === col.id;
-                  const colCount = items.filter((i) =>
+                  const count = items.filter((i) =>
                     i.collectionIds.includes(col.id)
                   ).length;
                   return (
@@ -368,7 +451,7 @@ export function AppShell() {
                         <span className="truncate">{col.name}</span>
                       </span>
                       <span className="font-mono text-[10.5px] text-ink-tertiary tabular">
-                        {colCount}
+                        {count}
                       </span>
                     </button>
                   );
@@ -380,7 +463,7 @@ export function AppShell() {
           {/* Tags */}
           {!narrow && allTags.length > 0 && (
             <div>
-              <span className="block px-2.5 mb-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-tertiary">
+              <span className="block px-2.5 mb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-ink-tertiary">
                 Tags
               </span>
               <div className="flex flex-wrap gap-1.5 px-2">
@@ -418,32 +501,38 @@ export function AppShell() {
             narrow && "flex flex-col items-center"
           )}
         >
-          {/* Sync Status Pill */}
           {!narrow && (
-            <button
-              type="button"
-              onClick={toggleDemoMode}
-              title="Click to toggle Live API probe / local Demo Mode"
-              className="pressable flex w-full items-center justify-between rounded-[9px] border border-hairline bg-surface px-2.5 py-1.5 text-[11.5px] hover:border-border-strong"
-            >
-              <span className="flex items-center gap-2 text-ink-secondary">
-                <span
-                  className="h-2 w-2 rounded-full"
-                  style={{ backgroundColor: statusColor }}
-                />
-                {connectionState === "live"
-                  ? "Live Sync Connected"
-                  : connectionState === "connecting"
-                  ? "Connecting…"
-                  : "Demo Studio · Local"}
-              </span>
-              <span className="font-mono text-[10px] text-ink-tertiary">
-                {connectionState === "live" ? "WS" : "local"}
-              </span>
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={toggleDemoMode}
+                title="Toggle Live API probe / local Demo Mode"
+                className="pressable flex flex-1 min-w-0 items-center justify-between rounded-[9px] border border-hairline bg-surface px-2.5 py-1.5 text-[11px] hover:border-border-strong"
+              >
+                <span className="flex items-center gap-1.5 truncate text-ink-secondary">
+                  <span
+                    className="h-2 w-2 shrink-0 rounded-full"
+                    style={{ backgroundColor: statusColor }}
+                  />
+                  {connectionState === "live" ? "Live Sync" : "Local Studio"}
+                </span>
+                <span className="font-mono text-[10px] text-ink-tertiary">
+                  {connectionState === "live" ? "WS" : "local"}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={resetDemoData}
+                title="Reset demo items"
+                aria-label="Reset demo"
+                className="pressable inline-flex shrink-0 items-center gap-1 rounded-[9px] border border-hairline bg-surface px-2 py-1.5 text-[11px] text-ink-tertiary hover:text-ink-primary hover:border-border-strong"
+              >
+                <RotateCcw className="h-3 w-3" />
+                <span>Reset</span>
+              </button>
+            </div>
           )}
 
-          {/* Utility Row: Theme + Shortcuts + Account */}
           <div
             className={cn(
               "flex items-center",
@@ -460,7 +549,11 @@ export function AppShell() {
               title="Account & sync settings"
             >
               <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ink-primary text-[11px] font-semibold text-canvas">
-                {user ? getInitials(user.displayName) : <User className="h-3.5 w-3.5" />}
+                {user ? (
+                  getInitials(user.displayName)
+                ) : (
+                  <User className="h-3.5 w-3.5" />
+                )}
               </span>
               {!narrow && (
                 <div className="min-w-0 text-left">
@@ -487,8 +580,10 @@ export function AppShell() {
               <button
                 type="button"
                 onClick={toggleTheme}
-                aria-label={`Switch to ${theme === "light" ? "Obsidian Ink dark" : "Warm Paper light"} theme`}
-                title={`Toggle theme (${theme === "light" ? "Dark" : "Light"}) · T`}
+                aria-label={`Switch to ${
+                  theme === "light" ? "Obsidian Ink dark" : "Warm Paper light"
+                } theme`}
+                title="Toggle theme (T)"
                 className="pressable rounded-[8px] p-1.5 text-ink-tertiary hover:bg-muted hover:text-ink-primary"
               >
                 {theme === "light" ? (
@@ -506,7 +601,7 @@ export function AppShell() {
 
   return (
     <div className="flex min-h-screen w-full bg-canvas text-ink-primary">
-      {/* Desktop Collapsible Rail Sidebar */}
+      {/* Desktop Collapsible Rail */}
       <aside
         className={cn(
           "hidden md:flex shrink-0 flex-col border-r border-hairline bg-sidebar sticky top-0 h-screen transition-[width] duration-200 ease-out",
@@ -516,7 +611,7 @@ export function AppShell() {
         {renderSidebarContent(false)}
       </aside>
 
-      {/* Mobile Slide-Over Drawer */}
+      {/* Mobile Drawer */}
       {mobileMenuOpen && (
         <div
           className="fixed inset-0 z-50 flex md:hidden bg-black/45 backdrop-blur-[2px]"
@@ -544,7 +639,7 @@ export function AppShell() {
         </div>
       )}
 
-      {/* Main Content Stage */}
+      {/* Main Stage */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Compact Mobile Top Header */}
         <header className="sticky top-0 z-30 flex md:hidden h-14 items-center justify-between gap-2 border-b border-hairline bg-canvas/95 px-4 backdrop-blur-md">
@@ -587,7 +682,7 @@ export function AppShell() {
             <button
               type="button"
               onClick={() => setCaptureOpen(true)}
-              aria-label="Quick capture"
+              aria-label="Save Link"
               className="pressable flex h-8 w-8 items-center justify-center rounded-[9px] bg-accent text-white"
             >
               <Plus className="h-4 w-4" />
@@ -596,28 +691,14 @@ export function AppShell() {
         </header>
 
         <main className="flex-1 min-w-0">
-          {activeSection === "vault" && !activeCollectionId && !activeTag ? (
-            <HighlightsVault />
-          ) : (
-            <FeedView />
-          )}
+          <DeckView />
         </main>
       </div>
 
-      {/* Focused Full-Screen Overlays: Distraction-Free YouTube Studio or Reader */}
-      {activeItem &&
-        (activeItem.sourceType === "youtube" ||
-        activeItem.sourceType === "youtube_short" ? (
-          <YouTubeStudio
-            key={activeItem.id}
-            item={activeItem}
-            initialSeekSec={activeItemSeekSec}
-          />
-        ) : (
-          <ReaderView key={activeItem.id} item={activeItem} />
-        ))}
+      {/* Lightweight Slide-Over Idea Panel */}
+      {activePanelItem && <IdeaPanel item={activePanelItem} />}
 
-      {/* Global Dialogs & Feedback */}
+      {/* Global Dialogs */}
       <CommandPalette />
       <QuickCaptureModal />
       <ShortcutsModal />

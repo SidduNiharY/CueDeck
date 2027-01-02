@@ -5,13 +5,12 @@ import {
   type TimeBudgetFilter,
 } from '@cuedeck/types';
 
-export type QueueTimeBudgetOption = 'all' | TimeBudgetFilter;
+export type TimeBudgetOption = 'all' | TimeBudgetFilter;
 
 export interface TimeBudgetItemLike {
   sourceType: SourceType;
   durationSeconds?: number | null;
   readTimeSeconds?: number | null;
-  status?: string;
 }
 
 export interface TimeBudgetCounts {
@@ -22,31 +21,18 @@ export interface TimeBudgetCounts {
 }
 
 export const TIME_BUDGET_SEGMENTS: ReadonlyArray<{
-  key: QueueTimeBudgetOption;
+  key: TimeBudgetOption;
   label: string;
-  shortLabel: string;
 }> = [
-  { key: 'all', label: 'All', shortLabel: 'All' },
-  {
-    key: 'quick',
-    label: TIME_BUDGET_RANGES.quick.label,
-    shortLabel: 'Quick <3m',
-  },
-  {
-    key: 'break',
-    label: TIME_BUDGET_RANGES.break.label,
-    shortLabel: 'Break 5–10m',
-  },
-  {
-    key: 'deep',
-    label: TIME_BUDGET_RANGES.deep.label,
-    shortLabel: 'Deep Dive 20m+',
-  },
+  { key: 'all', label: 'All' },
+  { key: 'quick', label: TIME_BUDGET_RANGES.quick.label },
+  { key: 'break', label: TIME_BUDGET_RANGES.break.label },
+  { key: 'deep', label: TIME_BUDGET_RANGES.deep.label },
 ];
 
 /**
  * Resolves effective duration in seconds matching docs/CONTRACT.md §2:
- * COALESCE(duration_seconds, read_time_seconds, 0) for video/text media.
+ * COALESCE(duration_seconds, read_time_seconds, 0).
  */
 export function getEffectiveDurationSeconds(item: TimeBudgetItemLike): number {
   if (item.sourceType === 'youtube' || item.sourceType === 'youtube_short') {
@@ -81,7 +67,7 @@ export function classifyTimeBudget(item: TimeBudgetItemLike): TimeBudgetFilter {
 
 export function matchesTimeBudget(
   item: TimeBudgetItemLike,
-  budget: QueueTimeBudgetOption,
+  budget: TimeBudgetOption,
 ): boolean {
   if (budget === 'all') return true;
   return classifyTimeBudget(item) === budget;
@@ -89,7 +75,7 @@ export function matchesTimeBudget(
 
 export function filterByTimeBudget<T extends TimeBudgetItemLike>(
   items: readonly T[],
-  budget: QueueTimeBudgetOption,
+  budget: TimeBudgetOption,
 ): T[] {
   if (budget === 'all') return [...items];
   return items.filter((item) => matchesTimeBudget(item, budget));

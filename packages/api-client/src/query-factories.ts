@@ -1,16 +1,12 @@
 import type {
   CreateCollectionDto,
-  CreateHighlightDto,
   CreateItemDto,
   CreateTagDto,
-  HighlightExportQuery,
-  HighlightFilterQuery,
+  IdeaExportQuery,
   ItemFilterQuery,
+  RestoreItemDto,
   SearchQuery,
-  SnoozeItemDto,
-  UpdateHighlightDto,
   UpdateItemDto,
-  UpsertPlaybackProgressDto,
 } from '@cuedeck/types';
 import type { CueDeckApiClient } from './http-client.js';
 
@@ -33,16 +29,12 @@ export const cuedeckQueryKeys = {
       ['cuedeck', 'items', 'list', filters ?? {}] as const,
     details: () => ['cuedeck', 'items', 'detail'] as const,
     detail: (id: string) => ['cuedeck', 'items', 'detail', id] as const,
-    progress: (id: string) => ['cuedeck', 'items', 'progress', id] as const,
   },
 
-  highlights: {
-    all: ['cuedeck', 'highlights'] as const,
-    lists: () => ['cuedeck', 'highlights', 'list'] as const,
-    list: (filters?: Partial<HighlightFilterQuery>) =>
-      ['cuedeck', 'highlights', 'list', filters ?? {}] as const,
-    export: (query?: Partial<HighlightExportQuery>) =>
-      ['cuedeck', 'highlights', 'export', query ?? {}] as const,
+  ideas: {
+    all: ['cuedeck', 'ideas'] as const,
+    export: (query?: Partial<IdeaExportQuery>) =>
+      ['cuedeck', 'ideas', 'export', query ?? {}] as const,
   },
 
   collections: {
@@ -101,22 +93,10 @@ export function createCueDeckQueryOptions(client: CueDeckApiClient) {
           client.items.get(id, { signal }),
         staleTime: 30_000,
       }),
-      itemProgress: (id: string) => ({
-        queryKey: cuedeckQueryKeys.items.progress(id),
+      ideasExport: (query?: Partial<IdeaExportQuery>) => ({
+        queryKey: cuedeckQueryKeys.ideas.export(query),
         queryFn: ({ signal }: QueryFunctionContextLike) =>
-          client.playback.get(id, { signal }),
-        staleTime: 10_000,
-      }),
-      highlightsList: (filters?: Partial<HighlightFilterQuery>) => ({
-        queryKey: cuedeckQueryKeys.highlights.list(filters),
-        queryFn: ({ signal }: QueryFunctionContextLike) =>
-          client.highlights.list(filters, { signal }),
-        staleTime: 30_000,
-      }),
-      highlightsExport: (query?: Partial<HighlightExportQuery>) => ({
-        queryKey: cuedeckQueryKeys.highlights.export(query),
-        queryFn: ({ signal }: QueryFunctionContextLike) =>
-          client.highlights.export(query, { signal }),
+          client.ideas.export(query, { signal }),
         staleTime: 0,
       }),
       collectionsList: () => ({
@@ -151,28 +131,8 @@ export function createCueDeckQueryOptions(client: CueDeckApiClient) {
       deleteItem: () => ({
         mutationFn: (id: string) => client.items.delete(id),
       }),
-      snoozeItem: () => ({
-        mutationFn: ({ id, dto }: { id: string; dto: SnoozeItemDto }) =>
-          client.items.snooze(id, dto),
-      }),
-      upsertPlaybackProgress: () => ({
-        mutationFn: ({
-          itemId,
-          dto,
-        }: {
-          itemId: string;
-          dto: UpsertPlaybackProgressDto;
-        }) => client.playback.upsert(itemId, dto),
-      }),
-      createHighlight: () => ({
-        mutationFn: (dto: CreateHighlightDto) => client.highlights.create(dto),
-      }),
-      updateHighlight: () => ({
-        mutationFn: ({ id, dto }: { id: string; dto: UpdateHighlightDto }) =>
-          client.highlights.update(id, dto),
-      }),
-      deleteHighlight: () => ({
-        mutationFn: (id: string) => client.highlights.delete(id),
+      restoreItem: () => ({
+        mutationFn: (dto: RestoreItemDto) => client.items.restore(dto),
       }),
       createCollection: () => ({
         mutationFn: (dto: CreateCollectionDto) =>

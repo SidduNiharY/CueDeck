@@ -1,59 +1,78 @@
-import type { MobileHighlight, MobileMediaItem } from '../types/mobile.js';
-import { formatDuration, getSourceLabel } from './format.js';
+import type { IdeaExportFormat } from '@cuedeck/types';
+import type { MobileMediaItem } from '../types/mobile.js';
+import { getSourceLabel } from './format.js';
 
-export type MobileExportFormat = 'markdown' | 'obsidian' | 'notion';
-
-export function formatHighlightsMarkdown(
-  highlights: readonly MobileHighlight[],
-  itemsById: ReadonlyMap<string, MobileMediaItem>,
-  format: MobileExportFormat = 'markdown',
+export function formatIdeasExport(
+  ideas: readonly MobileMediaItem[],
+  format: IdeaExportFormat = 'markdown',
 ): string {
-  const grouped = new Map<string, MobileHighlight[]>();
-  for (const hl of highlights) {
-    const list = grouped.get(hl.itemId) ?? [];
-    list.push(hl);
-    grouped.set(hl.itemId, list);
-  }
-
   const today = new Date().toISOString().slice(0, 10);
+
+  if (format === 'json') {
+    return JSON.stringify(
+      {
+        exportedAt: new Date().toISOString(),
+        itemCount: ideas.length,
+        ideas: ideas.map((item) => ({
+          id: item.id,
+          title: item.title,
+          sourceType: item.sourceType,
+          domain: item.domain,
+          canonicalUrl: item.canonicalUrl,
+          ideaStatus: item.ideaStatus,
+          ideaPriority: item.ideaPriority,
+          ideaNotes: item.ideaNotes,
+          ideaChecklist: item.ideaChecklist,
+          repoUrl: item.repoUrl ?? null,
+          tags: item.tags,
+        })),
+      },
+      null,
+      2,
+    );
+  }
 
   if (format === 'obsidian') {
     const lines: string[] = [
       '---',
-      'title: "CueDeck Highlights Export"',
+      'title: "CueDeck Ideas to Build"',
       `exported: ${today}`,
-      `total_highlights: ${highlights.length}`,
-      'tags: [cuedeck, highlights, knowledge-vault]',
+      `total_ideas: ${ideas.length}`,
+      'tags: [cuedeck, ideas, build-backlog]',
       '---',
       '',
-      '# CueDeck Highlights',
+      '# CueDeck Ideas to Build',
       '',
     ];
 
-    for (const [itemId, group] of grouped.entries()) {
-      const item = itemsById.get(itemId);
-      if (!item) continue;
+    for (const item of ideas) {
       lines.push(`## ${item.title}`);
-      lines.push(`- **Source:** ${getSourceLabel(item.sourceType)} · ${item.authorName}`);
-      lines.push(`- **Link:** [Open Original](${item.canonicalUrl})`);
+      lines.push(
+        `- **Status:** \`${item.ideaStatus}\` · **Priority:** \`${item.ideaPriority}\``,
+      );
+      lines.push(
+        `- **Source:** ${getSourceLabel(item.sourceType)} (${item.domain}) · [Open Original](${item.canonicalUrl})`,
+      );
+      if (item.repoUrl) {
+        lines.push(`- **My Repo / Build:** [Open Repo](${item.repoUrl})`);
+      }
       if (item.tags.length > 0) {
         lines.push(`- **Tags:** ${item.tags.map((t) => `#${t}`).join(' ')}`);
       }
-      lines.push('');
-
-      for (const hl of group) {
-        const tsBadge =
-          hl.kind === 'video_timestamp'
-            ? ` \`${formatDuration(hl.startOffsetOrSec)} – ${formatDuration(hl.endOffsetOrSec)}\``
-            : '';
-        lines.push(`> [!quote] ${hl.color.toUpperCase()}${tsBadge}`);
-        lines.push(`> ${hl.quoteText}`);
-        if (hl.note) {
-          lines.push('>');
-          lines.push(`> **Note:** ${hl.note}`);
-        }
+      if (item.ideaNotes.trim()) {
         lines.push('');
+        lines.push(`> [!note] Implementation Notes`);
+        for (const noteLine of item.ideaNotes.trim().split('\n')) {
+          lines.push(`> ${noteLine}`);
+        }
       }
+      if (item.ideaChecklist.length > 0) {
+        lines.push('');
+        for (const step of item.ideaChecklist) {
+          lines.push(`- [${step.done ? 'x' : ' '}] ${step.text}`);
+        }
+      }
+      lines.push('');
     }
 
     return `${lines.join('\n').trim()}\n`;
@@ -61,60 +80,60 @@ export function formatHighlightsMarkdown(
 
   if (format === 'notion') {
     const lines: string[] = [
-      `# CueDeck Highlights (${today})`,
-      `${highlights.length} captured highlights across ${grouped.size} sources.`,
+      `# CueDeck Ideas to Build (${today})`,
+      `${ideas.length} implementation ideas ready to ship.`,
       '',
       '---',
       '',
     ];
 
-    for (const [itemId, group] of grouped.entries()) {
-      const item = itemsById.get(itemId);
-      if (!item) continue;
+    for (const item of ideas) {
       lines.push(`### ${item.title}`);
       lines.push(
-        `**${getSourceLabel(item.sourceType)}** by ${item.authorName} — [Original Link](${item.canonicalUrl})`,
+        `**${item.ideaStatus.toUpperCase()}** · Priority: **${item.ideaPriority.toUpperCase()}** · [Original Link](${item.canonicalUrl})${item.repoUrl ? ` · [Repo](${item.repoUrl})` : ''}`,
       );
-      lines.push('');
-      for (const hl of group) {
-        const prefix =
-          hl.kind === 'video_timestamp'
-            ? `**[${formatDuration(hl.startOffsetOrSec)}–${formatDuration(hl.endOffsetOrSec)}]** `
-            : '';
-        lines.push(`- ${prefix}"${hl.quoteText}"`);
-        if (hl.note) {
-          lines.push(`  - *Note:* ${hl.note}`);
+      if (item.ideaNotes.trim()) {
+        lines.push('');
+        lines.push(item.ideaNotes.trim());
+      }
+      if (item.ideaChecklist.length > 0) {
+        lines.push('');
+        for (const step of item.ideaChecklist) {
+          lines.push(`- [${step.done ? 'x' : ' '}] ${step.text}`);
         }
       }
       lines.push('');
     }
+
     return `${lines.join('\n').trim()}\n`;
   }
 
+  // Clean standard Markdown
   const lines: string[] = [
-    '# CueDeck Highlights Vault',
-    `_Exported ${today} · ${highlights.length} highlights_`,
+    '# CueDeck Ideas to Build',
+    `_Exported ${today} · ${ideas.length} ideas_`,
     '',
   ];
 
-  for (const [itemId, group] of grouped.entries()) {
-    const item = itemsById.get(itemId);
-    if (!item) continue;
+  for (const item of ideas) {
     lines.push(`## [${item.title}](${item.canonicalUrl})`);
-    lines.push(`_${getSourceLabel(item.sourceType)} · ${item.authorName}_`);
-    lines.push('');
-
-    for (const hl of group) {
-      const label =
-        hl.kind === 'video_timestamp'
-          ? `**[${formatDuration(hl.startOffsetOrSec)} – ${formatDuration(hl.endOffsetOrSec)}]** `
-          : '';
-      lines.push(`> ${label}${hl.quoteText}`);
-      if (hl.note) {
-        lines.push(`> — *Note:* ${hl.note}`);
-      }
-      lines.push('');
+    lines.push(
+      `_${getSourceLabel(item.sourceType)} · ${item.domain} · Status: ${item.ideaStatus} · Priority: ${item.ideaPriority}_`,
+    );
+    if (item.repoUrl) {
+      lines.push(`- **Repo:** ${item.repoUrl}`);
     }
+    if (item.ideaNotes.trim()) {
+      lines.push('');
+      lines.push(item.ideaNotes.trim());
+    }
+    if (item.ideaChecklist.length > 0) {
+      lines.push('');
+      for (const step of item.ideaChecklist) {
+        lines.push(`- [${step.done ? 'x' : ' '}] ${step.text}`);
+      }
+    }
+    lines.push('');
   }
 
   return `${lines.join('\n').trim()}\n`;

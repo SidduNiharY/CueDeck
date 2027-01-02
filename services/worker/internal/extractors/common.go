@@ -17,7 +17,7 @@ import (
 
 const (
 	defaultReadWPM  = 220
-	maxExcerptChars = 260
+	maxExcerptChars = 320
 	maxHTMLBytes    = 8 * 1024 * 1024 // 8 MB
 )
 
@@ -28,22 +28,19 @@ var (
 	mdLinkRe     = regexp.MustCompile(`\[([^\]]+)\]\([^)]+\)`)
 )
 
-// Result is the unified output of any platform metadata extractor.
+// Result is the lightweight preview output produced by CueDeck v2 extractors.
 type Result struct {
 	SourceType      model.SourceType
 	CanonicalURL    string
+	Domain          string
 	Title           string
 	AuthorName      string
 	AuthorHandle    string
 	AuthorAvatarURL string
 	CoverURL        string
-	MediaURLs       []string
-	PreviewExcerpt  string
+	SavedExcerpt    string
 	DurationSeconds *int
 	ReadTimeSeconds *int
-	ReaderMarkdown  string
-	Chapters        []model.Chapter
-	Transcript      []model.TranscriptSegment
 	Partial         bool
 	PartialReason   string
 }
@@ -65,7 +62,7 @@ func NewFetcher(timeout time.Duration, userAgent string) *Fetcher {
 	}
 }
 
-// GetBytes performs an HTTP GET returning body bytes and response status.
+// GetBytes performs an HTTP GET returning body bytes and the final resolved URL.
 func (f *Fetcher) GetBytes(ctx context.Context, rawURL string, accept string) ([]byte, string, error) {
 	u, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
@@ -176,6 +173,31 @@ func ParseHTML(raw []byte) (*html.Node, error) {
 	return html.Parse(bytes.NewReader(raw))
 }
 
+// ExtractBodyText pulls lightweight readable text from HTML (skipping scripts/nav/footer)
+// solely to estimate reading time and produce a short plain-text saved_excerpt backup.
+func ExtractBodyText(doc *html.Node) string {
+	var sb strings.Builder
+	var walk func(*html.Node)
+	walk = func(n *html.Node) {
+		if n.Type == html.ElementNode {
+			switch strings.ToLower(n.Data) {
+			case "script", "style", "noscript", "svg", "nav", "footer", "aside", "form", "iframe", "button", "head":
+				return
+			}
+		} else if n.Type == html.TextNode {
+			if t := strings.TrimSpace(n.Data); t != "" {
+				sb.WriteString(t)
+				sb.WriteByte(' ')
+			}
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			walk(c)
+		}
+	}
+	walk(doc)
+	return normalizeSpace(sb.String())
+}
+
 // EstimateReadTimeSeconds computes reading time assuming ~220 words per minute.
 func EstimateReadTimeSeconds(text string) int {
 	words := len(wordRe.FindAllString(text, -1))
@@ -189,16 +211,15 @@ func EstimateReadTimeSeconds(text string) int {
 	return secs
 }
 
-// BuildExcerpt creates a clean 3-line preview excerpt from markdown or plain text.
-func BuildExcerpt(text string, fallback string) string {
-	src := strings.TrimSpace(text)
+// BuildSavedExcerpt creates a clean 2-3 sentence (~300 char) plain-text backup excerpt.
+func BuildSavedExcerpt(primary, fallback string) string {
+	src := strings.TrimSpace(primary)
 	if src == "" {
 		src = strings.TrimSpace(fallback)
 	}
 	if src == "" {
 		return ""
 	}
-	// Strip common markdown tokens for clean card snippets.
 	src = strings.ReplaceAll(src, "```", " ")
 	src = strings.ReplaceAll(src, "**", "")
 	src = strings.ReplaceAll(src, "__", "")
@@ -230,12 +251,20 @@ func CanonicalizeURL(raw string) string {
 		"utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
 		"ref", "ref_src", "ref_url", "fbclid", "gclid", "mc_cid", "mc_eid", "s", "t",
 	} {
-		// Preserve YouTube timestamp "t" parameter only if it's youtube? Actually canonical strips t too.
 		q.Del(key)
 	}
 	u.RawQuery = q.Encode()
 	u.Fragment = ""
 	return u.String()
+}
+
+// DomainName returns the normalized hostname without leading "www.".
+func DomainName(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	return strings.TrimPrefix(strings.ToLower(u.Host), "www.")
 }
 
 func resolveURL(base, ref string) string {
@@ -282,27 +311,11 @@ func normalizeSpace(s string) string {
 	return strings.TrimSpace(whitespaceRe.ReplaceAllString(s, " "))
 }
 
-func uniqueStrings(in []string) []string {
-	seen := make(map[string]struct{}, len(in))
-	out := make([]string, 0, len(in))
-	for _, s := range in {
-		s = strings.TrimSpace(s)
-		if s == "" {
-			continue
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
 		}
-		if _, ok := seen[s]; ok {
-			continue
-		}
-		seen[s] = struct{}{}
-		out = append(out, s)
 	}
-	return out
-}
-
-func domainName(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" {
-		return ""
-	}
-	return strings.TrimPrefix(strings.ToLower(u.Host), "www.")
+	return ""
 }

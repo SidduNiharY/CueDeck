@@ -1,7 +1,9 @@
-# CueDeck — Cross-Service Technical Contract
+# CueDeck v2 — Cross-Service Technical Contract
 
-> Single source of truth for REST endpoints, WebSocket & Redis Pub/Sub events, RabbitMQ topologies, PostgreSQL schema, MinIO object keys, Meilisearch indexes, and observability endpoints.
+> Single source of truth for REST endpoints, WebSocket & Redis Pub/Sub events, RabbitMQ topologies, PostgreSQL schema, MinIO object keys, Meilisearch `media_items` index, and observability metrics.
 > Shared Zod schemas and TypeScript types live in `@cuedeck/types` (`packages/types`).
+>
+> **Core v2 Principle — Zero Platform Mimicking**: CueDeck is a visual link deck and idea implementation hub. Clicking a thumbnail redirects directly to the native platform/URL; clicking the card footer or Notes icon opens a lightweight CueDeck Idea Panel (notes, checklist, status, priority, repo URL, collapsed plain-text excerpt backup). There is no built-in YouTube player, Blog Reader Mode, LinkedIn carousel viewer, X thread unroller, transcript engine, playback sync, or Highlights Vault.
 
 ---
 
@@ -10,13 +12,13 @@
 | Service | Port(s) | Key Paths / Resources | Local Dev Credentials |
 | :--- | :--- | :--- | :--- |
 | **Web App (Next.js)** | `3000` | `/` | — |
-| **Core API (NestJS)** | `4000` | `/api/v1`, `/ws`, `/healthz`, `/metrics` | JWT Bearer |
+| **Core API (NestJS)** | `4000` | `/api/v1`, `/ws`, `/healthz`, `/readyz`, `/metrics` | JWT Bearer |
 | **Go Media Worker** | `8081` | `/healthz`, `/readyz`, `/metrics` | — |
 | **PostgreSQL 16** | `5432` | DB: `cuedeck` | `cuedeck` / `cuedeck_dev_password` |
 | **Redis 7** | `6379` | Pub/Sub `cuedeck:events:{userId}` | no password (local) |
 | **RabbitMQ 3.13** | `5672` / `15672` / `15692` | AMQP / Mgmt UI / Prometheus | `cuedeck` / `cuedeck_dev_password` |
 | **MinIO (S3)** | `9000` / `9001` | Bucket: `cuedeck-media` | `cuedeck` / `cuedeck_dev_password` |
-| **Meilisearch** | `7700` | `media_items`, `transcripts`, `highlights` | Key: `cuedeck_meili_master_key` |
+| **Meilisearch** | `7700` | Single index: `media_items` | Key: `cuedeck_meili_master_key` |
 | **Prometheus** | `9090` | Scrapes API, Worker, RabbitMQ | — |
 | **Grafana** | `3001` | Pre-provisioned CueDeck dashboards | `admin` / `cuedeck_admin` |
 | **Loki** | `3100` | Log aggregation | — |
@@ -25,13 +27,19 @@
 
 ## 2. Shared Enums & Domain Constants
 
-- **`source_type` / `SourceType`**: `'youtube' | 'youtube_short' | 'linkedin' | 'x' | 'blog'`
-- **`status` / `ItemStatus`**: `'inbox' | 'queued' | 'archived' | 'snoozed' | 'cold'`
+- **`source_type` / `SourceType`**: `'youtube' | 'youtube_short' | 'blog' | 'linkedin' | 'x' | 'other'`
+- **`section` / `ContentSection`**: `'videos' | 'blogs' | 'linkedin' | 'x' | 'other' | 'ideas'`
+  - `'videos'` = `source_type IN ('youtube', 'youtube_short')`
+  - `'blogs'` = `source_type = 'blog'`
+  - `'linkedin'` = `source_type = 'linkedin'`
+  - `'x'` = `source_type = 'x'`
+  - `'other'` = `source_type = 'other'`
+  - `'ideas'` = `is_idea = true`
+- **`idea_status` / `IdeaStatus`**: `'saved' | 'planned' | 'building' | 'implemented'`
+- **`idea_priority` / `IdeaPriority`**: `'low' | 'medium' | 'high'`
 - **`ingest_status` / `IngestStatus`**: `'pending' | 'ready' | 'partial' | 'failed'`
-- **`kind` / `HighlightKind`**: `'text' | 'video_timestamp'`
-- **`color` / `HighlightColor`**: `'amber' | 'emerald' | 'sky' | 'rose' | 'violet'`
 - **`platform` / `DevicePlatform`**: `'ios' | 'android' | 'macos' | 'windows' | 'web' | 'extension'`
-- **`timeBudget` / `TimeBudgetFilter`**:
+- **`timeBudget` / `TimeBudgetFilter`** (for `videos` and `blogs` sections):
   - `'quick'`: effective duration `<= 180` seconds (`< 3m`)
   - `'break'`: effective duration `181..900` seconds (`Break 5–10m`)
   - `'deep'`: effective duration `>= 901` seconds (`Deep Dive 20m+`)
@@ -56,34 +64,18 @@ JSON bodies use `camelCase`; all timestamps are ISO-8601 UTC strings.
 | `POST` | `/api/v1/auth/devices/token` | `CreateDeviceTokenDto` | `201 DeviceTokenResponse` |
 | `DELETE` | `/api/v1/auth/devices/:deviceId` | — | `204 No Content` |
 
-### 3.2 Media Items & Inbox Triage
+### 3.2 Media Items, Sections & Ideas
 | Method | Path | Request Body / Query | Response (`2xx`) |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/v1/items` | `CreateItemDto` (URL + optional extension DOM snapshot) | `201 MediaItem` (**<150ms**, enqueues `ingest.metadata`) |
-| `GET` | `/api/v1/items` | `ItemFilterQuery` (`status`, `sourceType`, `timeBudget`, `collectionId`, `tagId`, `tag`, `ingestStatus`, `q`, `sortBy`, `sortDir`, `cursor`, `limit`) | `200 PaginatedItemsResponse` (`{ items, nextCursor, totalCount }`) |
-| `GET` | `/api/v1/items/:id` | — | `200 MediaItem` (includes chapters, transcript, playbackProgress, tags, collections) |
-| `PATCH` | `/api/v1/items/:id` | `UpdateItemDto` | `200 MediaItem` |
-| `DELETE` | `/api/v1/items/:id` | — | `204 No Content` |
-| `POST` | `/api/v1/items/:id/snooze` | `SnoozeItemDto` (`{ snoozedUntil }`) | `200 MediaItem` |
-| `POST` | `/api/v1/items/batch-triage` | `BatchTriageDto` (`{ itemIds, status, snoozedUntil? }`) | `200 { updatedCount: number }` |
-| `POST` | `/api/v1/items/auto-fade` | — (triggers 60-day cold storage archival) | `200 { fadedCount: number }` |
+| `POST` | `/api/v1/items` | `CreateItemDto` (URL + optional `isIdea`, `ideaStatus`, `ideaPriority`, `ideaNotes`, `ideaChecklist`, `repoUrl`, `savedExcerpt`, `coverUrl`, `snapshot`, `collectionIds`, `tagNames`/`tags`) | `201 MediaItem` (**<150ms**, enqueues `ingest.metadata`) |
+| `GET` | `/api/v1/items` | `ItemFilterQuery` (`section`, `sourceType`, `isIdea`, `ideaStatus`, `ideaPriority`, `timeBudget`, `collectionId`, `tagId`, `tag`, `ingestStatus`, `q`, `sortBy`, `sortDir`, `cursor`, `limit`) | `200 PaginatedItemsResponse` (`{ items, nextCursor, totalCount }`) |
+| `GET` | `/api/v1/items/:id` | — | `200 MediaItem` |
+| `PATCH` | `/api/v1/items/:id` | `UpdateItemDto` (`title`, `savedExcerpt`, `isIdea`, `ideaStatus`, `ideaPriority`, `ideaNotes`, `ideaChecklist`, `repoUrl`, `collectionIds`, `tagNames`/`tags`) | `200 MediaItem` |
+| `DELETE` | `/api/v1/items/:id` | — (1-click **Done & Delete**, hard delete + removes from Meilisearch + emits `item.deleted`) | `204 No Content` |
+| `POST` | `/api/v1/items/restore` | `RestoreItemDto` (`{ id, item? }`) — restores a recently deleted item for 5-second Undo | `201 MediaItem` |
+| `GET` | `/api/v1/ideas/export` | `IdeaExportQuery` (`format=markdown\|obsidian\|notion\|json`, `ideaStatus?`, `ideaPriority?`, `sourceType?`, `collectionId?`, `tag?`) | `200 IdeaExportPayload` |
 
-### 3.3 Playback & Reading Progress
-| Method | Path | Request Body / Query | Response (`2xx`) |
-| :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/items/:id/progress` | — | `200 PlaybackProgress \| null` |
-| `PUT` | `/api/v1/items/:id/progress` | `UpsertPlaybackProgressDto` (`{ positionSeconds?, scrollPercent?, completed? }`) | `200 PlaybackProgress` (broadcasts `playback.updated`) |
-
-### 3.4 Universal Highlights & Export
-| Method | Path | Request Body / Query | Response (`2xx`) |
-| :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/highlights` | `HighlightFilterQuery` (`itemId`, `kind`, `color`, `sourceType`, `tag`, `q`, `cursor`, `limit`) | `200 { highlights: HighlightWithItem[], nextCursor: string \| null, totalCount: number }` |
-| `POST` | `/api/v1/highlights` | `CreateHighlightDto` | `201 Highlight` |
-| `PATCH` | `/api/v1/highlights/:id` | `UpdateHighlightDto` | `200 Highlight` |
-| `DELETE` | `/api/v1/highlights/:id` | — | `204 No Content` |
-| `GET` | `/api/v1/highlights/export` | `HighlightExportQuery` (`format=markdown\|obsidian\|notion\|json`, optional filters) | `200 HighlightExportPayload` |
-
-### 3.5 Collections & Tags
+### 3.3 Projects / Folders (`collections`) & Tags
 | Method | Path | Request Body / Query | Response (`2xx`) |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/v1/collections` | — | `200 Collection[]` |
@@ -94,15 +86,16 @@ JSON bodies use `camelCase`; all timestamps are ISO-8601 UTC strings.
 | `POST` | `/api/v1/tags` | `CreateTagDto` | `201 Tag` |
 | `DELETE` | `/api/v1/tags/:id` | — | `204 No Content` |
 
-### 3.6 Search, Sync, Media Upload & Admin DLQ
+### 3.4 Search, Sync, Media Upload & Admin DLQ
 | Method | Path | Request Body / Query | Response (`2xx`) |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/search` | `SearchQuery` (`q`, `type=all\|items\|transcripts\|highlights`, `sourceType?`, `status?`, `limit?`) | `200 SearchResult` (Meilisearch + Postgres `ILIKE` fallback) |
+| `GET` | `/api/v1/search` | `SearchQuery` (`q`, `section?`, `sourceType?`, `isIdea?`, `ideaStatus?`, `ideaPriority?`, `limit?`) | `200 SearchResult` (Meilisearch `media_items` + Postgres `ILIKE` fallback) |
 | `GET` | `/api/v1/sync/delta` | `DeltaSyncQuery` (`cursor=0`, `limit=100`) | `200 DeltaSyncResponse` |
 | `POST` | `/api/v1/media/upload` | `multipart/form-data` (`file`, optional `itemId`) | `201 MediaUploadResponse` (`{ key, url, contentType, sizeBytes, blurhash? }`) |
 | `GET` | `/api/v1/admin/dlq` | `limit=50` | `200 DlqMessage[]` |
 | `POST` | `/api/v1/admin/dlq/replay` | `DlqReplayRequest` (`{ limit?, targetQueue? }`) | `200 DlqReplayResponse` |
 | `GET` | `/healthz` | — | `200 { status: "ok", services: {...} }` |
+| `GET` | `/readyz` | — | `200 { status: "ready" }` |
 | `GET` | `/metrics` | — | `200 text/plain` (Prometheus exposition format) |
 
 ---
@@ -123,17 +116,19 @@ JSON bodies use `camelCase`; all timestamps are ISO-8601 UTC strings.
   "payload": {
     "ingestStatus": "ready",
     "title": "Designing Data-Intensive Streaming Pipelines",
+    "domain": "youtube.com",
     "coverImageKey": "covers/550e8400.../7c9e6679....webp",
     "coverBlurhash": "L6PZfSi_.AyE_3t7t7R**0o#DgR4",
     "durationSeconds": 2418,
-    "readTimeSeconds": null
+    "readTimeSeconds": null,
+    "savedExcerpt": "Deep dive into durable log compaction and stream processing backpressure..."
   },
-  "timestamp": "2027-01-01T16:30:00.000Z"
+  "timestamp": "2027-01-02T19:00:00.000Z"
 }
 ```
 
 ### Event Types (`LiveEventType`)
-`item.created`, `item.updated`, `item.deleted`, `item.enriched`, `item.ingest_failed`, `highlight.created`, `highlight.updated`, `highlight.deleted`, `playback.updated`, `collection.updated`, `tag.updated`.
+`item.created`, `item.updated`, `item.deleted`, `item.enriched`, `item.ingest_failed`, `collection.updated`, `tag.updated`.
 
 ### WebSocket Protocol (`/ws`)
 - Connect: `ws://localhost:4000/ws?token=<accessToken>` (or send `{ "type": "auth", "token": "<accessToken>" }` immediately on open).
@@ -148,9 +143,9 @@ JSON bodies use `camelCase`; all timestamps are ISO-8601 UTC strings.
 - **Primary Exchange**: `cuedeck.ingest` (`direct`, durable)
 - **Dead Letter Exchange**: `cuedeck.dlx` (`direct`, durable)
 - **Queues & Routing Keys**:
-  - `ingest.metadata` — extracts metadata, chapters, transcripts, Readability Markdown; chains into `ingest.cover` and `ingest.search` (or handles end-to-end with stage routing).
-  - `ingest.cover` — downloads cover/media assets, resizes max 1200px, encodes WebP, generates `blurhash` (or deterministic typographic fallback card), uploads to MinIO `cuedeck-media`.
-  - `ingest.search` — indexes `media_items`, `transcripts`, and `highlights` in Meilisearch.
+  - `ingest.metadata` — extracts clean title, domain, author, duration/reading time, cover URL, and lightweight plain-text `saved_excerpt` backup (or preserves extension snapshot).
+  - `ingest.cover` — downloads cover image, resizes max 1200px, encodes compressed cover + real `blurhash` (or generates a minimal typographic fallback SVG card — never mimicking a source platform), uploads to MinIO `cuedeck-media`.
+  - `ingest.search` — indexes the enriched `media_items` document into Meilisearch.
   - `ingest.dlq` — dead-letter queue after `MAX_RETRIES = 3` exponential backoff attempts (`x-retry-count` header).
 
 ### Canonical Job Payload (`IngestJobPayload`)
@@ -162,12 +157,11 @@ JSON bodies use `camelCase`; all timestamps are ISO-8601 UTC strings.
   "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
   "sourceType": "youtube",
   "coverUrl": "https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg",
-  "rawHtml": null,
+  "savedExcerpt": null,
   "rawText": null,
   "title": null,
   "authorName": null,
   "authorHandle": null,
-  "mediaUrls": [],
   "attempt": 0
 }
 ```
@@ -176,7 +170,7 @@ JSON bodies use `camelCase`; all timestamps are ISO-8601 UTC strings.
 When enrichment finishes, the Go worker MUST:
 1. `UPDATE media_items SET ... , ingest_status = 'ready' | 'partial', updated_at = NOW() WHERE id = $1`.
 2. `INSERT INTO sync_events (user_id, entity_type, entity_id, action, payload)` with `entity_type = 'media_item'`, `entity_id = itemId`, `action = 'enriched'`.
-3. Index documents into Meilisearch (`media_items` and `transcripts`).
+3. Index the document into Meilisearch `media_items`.
 4. Publish `item.enriched` to Redis channel `cuedeck:events:{userId}`.
 
 ---
@@ -190,16 +184,9 @@ Shared between **NestJS (Drizzle ORM)** and **Go Worker (`pgx/v5`)**.
 - **`devices`**:
   `id uuid PK`, `user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE`, `name text NOT NULL`, `platform text NOT NULL`, `refresh_token_hash text`, `last_seen_at timestamptz NOT NULL DEFAULT now()`, `created_at timestamptz NOT NULL DEFAULT now()`
 - **`media_items`**:
-  `id uuid PK`, `user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE`, `source_type text NOT NULL`, `canonical_url text NOT NULL`, `original_url text NOT NULL`, `title text NOT NULL`, `author_name text`, `author_handle text`, `author_avatar_key text`, `preview_excerpt text`, `cover_image_key text`, `cover_blurhash text`, `duration_seconds integer`, `read_time_seconds integer`, `reader_markdown text`, `chapters_json jsonb NOT NULL DEFAULT '[]'::jsonb`, `transcript_json jsonb NOT NULL DEFAULT '[]'::jsonb`, `media_keys_json jsonb NOT NULL DEFAULT '[]'::jsonb`, `status text NOT NULL DEFAULT 'inbox'`, `snoozed_until timestamptz`, `ingest_status text NOT NULL DEFAULT 'pending'`, `ingest_error text`, `created_at timestamptz NOT NULL DEFAULT now()`, `updated_at timestamptz NOT NULL DEFAULT now()`
-  - **`chapters_json` shape**: `[{ "title": string, "startSec": number, "endSec"?: number }]`
-  - **`transcript_json` shape**: `[{ "startSec": number, "endSec": number, "text": string }]`
-  - **`media_keys_json` shape**: `string[]` (MinIO object keys)
-- **`playback_progress`**:
-  `id uuid PK`, `item_id uuid NOT NULL REFERENCES media_items(id) ON DELETE CASCADE`, `user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE`, `position_seconds double precision NOT NULL DEFAULT 0`, `scroll_percent double precision NOT NULL DEFAULT 0`, `completed boolean NOT NULL DEFAULT false`, `updated_at timestamptz NOT NULL DEFAULT now()`
-  - Unique constraint on `(user_id, item_id)`
-- **`highlights`**:
-  `id uuid PK`, `item_id uuid NOT NULL REFERENCES media_items(id) ON DELETE CASCADE`, `user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE`, `kind text NOT NULL`, `quote_text text NOT NULL`, `note text`, `color text NOT NULL DEFAULT 'amber'`, `start_offset_or_sec double precision NOT NULL DEFAULT 0`, `end_offset_or_sec double precision NOT NULL DEFAULT 0`, `created_at timestamptz NOT NULL DEFAULT now()`, `updated_at timestamptz NOT NULL DEFAULT now()`
-- **`collections`**:
+  `id uuid PK`, `user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE`, `source_type text NOT NULL`, `canonical_url text NOT NULL`, `original_url text NOT NULL`, `domain text NOT NULL DEFAULT ''`, `title text NOT NULL`, `author_name text`, `author_handle text`, `author_avatar_key text`, `cover_image_key text`, `cover_blurhash text`, `duration_seconds integer`, `read_time_seconds integer`, `saved_excerpt text`, `is_idea boolean NOT NULL DEFAULT false`, `idea_status text NOT NULL DEFAULT 'saved'`, `idea_priority text NOT NULL DEFAULT 'medium'`, `idea_notes text NOT NULL DEFAULT ''`, `idea_checklist_json jsonb NOT NULL DEFAULT '[]'::jsonb`, `repo_url text`, `ingest_status text NOT NULL DEFAULT 'pending'`, `ingest_error text`, `created_at timestamptz NOT NULL DEFAULT now()`, `updated_at timestamptz NOT NULL DEFAULT now()`
+  - **`idea_checklist_json` shape**: `[{ "id": string, "text": string, "done": boolean }]`
+- **`collections`** *(Projects / Folders)*:
   `id uuid PK`, `user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE`, `name text NOT NULL`, `icon text`, `color text`, `created_at timestamptz NOT NULL DEFAULT now()`
 - **`tags`**:
   `id uuid PK`, `user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE`, `name text NOT NULL`, `created_at timestamptz NOT NULL DEFAULT now()` (unique on `user_id, name`)
@@ -216,9 +203,8 @@ Shared between **NestJS (Drizzle ORM)** and **Go Worker (`pgx/v5`)**.
 
 Bucket: `cuedeck-media` (public-read policy on `covers/*` and `media/*` in local dev; CDN/presigned URL in prod).
 
-- Optimized Cover Image: `covers/{userId}/{itemId}.webp`
-- Fallback Typographic Cover: `covers/{userId}/{itemId}_fallback.svg` (or `.webp`)
-- Archived Post/Carousel Media: `media/{userId}/{itemId}/{index}.webp`
+- Optimized Cover Image: `covers/{userId}/{itemId}.webp` (or `.jpg` when `!cgo_webp`)
+- Fallback Minimal Typographic Cover: `covers/{userId}/{itemId}_fallback.svg`
 - Author Avatars: `avatars/{userId}/{itemId}.webp`
 - Direct Client Uploads: `media/{userId}/uploads/{uuid}.{ext}`
 
@@ -226,22 +212,14 @@ Public URL resolution: `${MINIO_PUBLIC_URL}/${key}` (where `MINIO_PUBLIC_URL` no
 
 ---
 
-## 8. Meilisearch Indexes & Document Shapes
+## 8. Meilisearch Index (`media_items`)
 
-### Index `media_items` (PK: `id`)
-- Searchable: `title`, `author_name`, `author_handle`, `preview_excerpt`, `reader_markdown`, `tags`
-- Filterable: `user_id`, `source_type`, `status`, `ingest_status`, `duration_seconds`, `read_time_seconds`, `tags`
-- Sortable: `created_at`, `updated_at`, `duration_seconds`, `read_time_seconds`
+CueDeck v2 maintains a **single** Meilisearch index: `media_items` (PK: `id`).
 
-### Index `transcripts` (PK: `id`, format `{item_id}_{seg_index}`)
-- Fields: `id`, `item_id`, `user_id`, `title`, `source_type`, `cover_url`, `start_sec`, `end_sec`, `text`
-- Searchable: `text`, `title`
-- Filterable: `user_id`, `item_id`, `source_type`
-
-### Index `highlights` (PK: `id`)
-- Fields: `id`, `item_id`, `user_id`, `item_title`, `source_type`, `kind`, `color`, `quote_text`, `note`, `start_offset_or_sec`, `end_offset_or_sec`, `created_at`
-- Searchable: `quote_text`, `note`, `item_title`
-- Filterable: `user_id`, `item_id`, `kind`, `color`, `source_type`
+- **Fields**: `id`, `user_id`, `source_type`, `title`, `domain`, `author_name`, `saved_excerpt`, `idea_notes`, `idea_checklist_text`, `is_idea`, `idea_status`, `idea_priority`, `tags`, `cover_url`, `duration_seconds`, `read_time_seconds`, `created_at`, `updated_at`
+- **Searchable attributes**: `title`, `domain`, `author_name`, `tags`, `idea_notes`, `idea_checklist_text`, `saved_excerpt`
+- **Filterable attributes**: `user_id`, `source_type`, `is_idea`, `idea_status`, `idea_priority`, `tags`, `duration_seconds`, `read_time_seconds`
+- **Sortable attributes**: `created_at`, `updated_at`, `duration_seconds`, `read_time_seconds`
 
 ---
 

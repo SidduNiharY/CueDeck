@@ -1,94 +1,104 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { MOBILE_RADII, type QuietStudioPalette } from '../theme/palette';
 import type { MobileMediaItem } from '../types/mobile';
-import { formatSnoozeLabel, relativeDate } from '../utils/format';
+import { relativeDate } from '../utils/format';
 import { CoverPreview } from './CoverPreview';
 
 interface MediaCardProps {
   item: MobileMediaItem;
   palette: QuietStudioPalette;
-  highlightsCount?: number;
-  onOpen: (item: MobileMediaItem) => void;
-  onToggleQueue: (item: MobileMediaItem) => void;
-  onArchive: (item: MobileMediaItem) => void;
-  onSnooze: (item: MobileMediaItem) => void;
+  onOpenIdeaPanel: (item: MobileMediaItem) => void;
+  onToggleIdea: (item: MobileMediaItem) => void;
+  onDoneAndDelete: (item: MobileMediaItem) => void;
   compactCover?: boolean;
 }
 
+/**
+ * CueDeck v2 Visual-First Link Card with Split Action:
+ * - Tapping thumbnail redirects straight to native app / external URL (`Linking.openURL`).
+ * - Tapping footer / Notes opens the lightweight CueDeck Idea Panel (`/item/[id]`).
+ * - 1-click "Done & Delete" removes watch/read-once links with 5s Undo support.
+ */
 export function MediaCard({
   item,
   palette,
-  highlightsCount = 0,
-  onOpen,
-  onToggleQueue,
-  onArchive,
-  onSnooze,
+  onOpenIdeaPanel,
+  onToggleIdea,
+  onDoneAndDelete,
   compactCover = false,
 }: MediaCardProps) {
-  const isQueued = item.status === 'queued';
-  const isArchived = item.status === 'archived';
-  const isSnoozed = item.status === 'snoozed';
+  const statusToken = palette.ideaStatus[item.ideaStatus];
+  const priorityToken = palette.ideaPriority[item.ideaPriority];
 
-  const triggerHaptic = () => {
+  const totalSteps = item.ideaChecklist.length;
+  const doneSteps = item.ideaChecklist.filter((c) => c.done).length;
+
+  const handleOpenExternal = () => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    void Linking.openURL(item.canonicalUrl);
   };
 
   return (
-    <Pressable
-      onPress={() => onOpen(item)}
-      accessibilityRole="button"
-      accessibilityLabel={`Open ${item.title}`}
-      style={({ pressed }) => [
+    <View
+      style={[
         styles.card,
         {
           backgroundColor: palette.bg.surface,
           borderColor: palette.border.hairline,
-          transform: [{ scale: pressed ? 0.985 : 1 }],
         },
       ]}
     >
-      <CoverPreview item={item} palette={palette} compact={compactCover} />
+      {/* Thumbnail -> Direct Redirect to Native App / External URL */}
+      <Pressable
+        onPress={handleOpenExternal}
+        accessibilityRole="link"
+        accessibilityLabel={`Open ${item.title} in external app`}
+        style={({ pressed }) => ({ opacity: pressed ? 0.92 : 1 })}
+      >
+        <CoverPreview item={item} palette={palette} compact={compactCover} />
+      </Pressable>
 
-      <View style={styles.body}>
+      {/* Footer -> Opens CueDeck Idea Detail Sheet */}
+      <Pressable
+        onPress={() => onOpenIdeaPanel(item)}
+        accessibilityRole="button"
+        accessibilityLabel={`Open Idea notes for ${item.title}`}
+        style={({ pressed }) => [
+          styles.body,
+          { backgroundColor: pressed ? palette.bg.surfaceHover : 'transparent' },
+        ]}
+      >
         <View style={styles.metaRow}>
           <Text
             numberOfLines={1}
-            style={[styles.authorText, { color: palette.ink.secondary }]}
+            style={[styles.domainText, { color: palette.ink.secondary }]}
           >
-            {item.authorName}
+            {item.domain}
           </Text>
           <Text style={[styles.dotSep, { color: palette.ink.tertiary }]}>·</Text>
           <Text style={[styles.dateText, { color: palette.ink.tertiary }]}>
             {relativeDate(item.createdAt)}
           </Text>
-          {item.ingestStatus === 'pending' ? (
+
+          {item.isIdea ? (
             <View
               style={[
-                styles.statusBadge,
-                { backgroundColor: palette.status.syncingBg },
+                styles.ideaPill,
+                {
+                  backgroundColor: statusToken.bg,
+                  borderColor: statusToken.border,
+                },
               ]}
             >
-              <Text
-                style={[styles.statusBadgeText, { color: palette.status.syncing }]}
-              >
-                Enriching…
-              </Text>
-            </View>
-          ) : null}
-          {isSnoozed ? (
-            <View
-              style={[
-                styles.statusBadge,
-                { backgroundColor: palette.ink.accentSoft },
-              ]}
-            >
-              <Text
-                style={[styles.statusBadgeText, { color: palette.ink.accent }]}
-              >
-                Until {formatSnoozeLabel(item.snoozedUntil)}
+              <View
+                style={[styles.statusDot, { backgroundColor: statusToken.dot }]}
+              />
+              <Text style={[styles.ideaPillText, { color: statusToken.text }]}>
+                {statusToken.label}
+                {totalSteps > 0 ? ` · ${doneSteps}/${totalSteps}` : ''}
               </Text>
             </View>
           ) : null}
@@ -101,18 +111,31 @@ export function MediaCard({
           {item.title}
         </Text>
 
-        {item.previewExcerpt ? (
+        {item.ideaNotes.trim().length > 0 ? (
           <Text
-            numberOfLines={2}
-            style={[styles.excerpt, { color: palette.ink.secondary }]}
+            numberOfLines={1}
+            style={[styles.noteLine, { color: palette.ink.secondary }]}
           >
-            {item.previewExcerpt}
+            {item.ideaNotes.trim()}
           </Text>
         ) : null}
 
-        {/* Tags & highlight count */}
-        {(item.tags.length > 0 || highlightsCount > 0) && (
+        {(item.tags.length > 0 || item.isIdea) && (
           <View style={styles.tagRow}>
+            {item.isIdea ? (
+              <View
+                style={[
+                  styles.priorityPill,
+                  { backgroundColor: priorityToken.bg },
+                ]}
+              >
+                <Text
+                  style={[styles.priorityText, { color: priorityToken.text }]}
+                >
+                  {priorityToken.label}
+                </Text>
+              </View>
+            ) : null}
             {item.tags.slice(0, 3).map((tag) => (
               <View
                 key={tag}
@@ -123,49 +146,54 @@ export function MediaCard({
                 </Text>
               </View>
             ))}
-            {highlightsCount > 0 ? (
-              <View
-                style={[
-                  styles.tagPill,
-                  { backgroundColor: palette.highlights.amber.bg },
-                ]}
-              >
-                <Ionicons
-                  name="bookmark"
-                  size={10}
-                  color={palette.highlights.amber.dot}
-                />
-                <Text
-                  style={[
-                    styles.tagText,
-                    { color: palette.highlights.amber.text },
-                  ]}
-                >
-                  {highlightsCount}
-                </Text>
-              </View>
-            ) : null}
           </View>
         )}
 
-        {/* Quick-Triage Action Bar (44px touch targets) */}
+        {/* Action Row: Idea Notes | Save as Idea | Done & Delete */}
         <View
           style={[
-            styles.triageRow,
+            styles.actionRow,
             { borderTopColor: palette.border.hairline },
           ]}
         >
           <Pressable
             onPress={() => {
-              triggerHaptic();
-              onToggleQueue(item);
+              void Haptics.selectionAsync().catch(() => {});
+              onOpenIdeaPanel(item);
             }}
             accessibilityRole="button"
-            accessibilityLabel={isQueued ? 'Move to Inbox' : 'Add to Queue'}
+            accessibilityLabel="Open Idea Panel"
             style={({ pressed }) => [
-              styles.triageButton,
+              styles.actionBtn,
               {
-                backgroundColor: isQueued
+                backgroundColor: palette.bg.muted,
+                transform: [{ scale: pressed ? 0.96 : 1 }],
+              },
+            ]}
+          >
+            <Ionicons
+              name="document-text-outline"
+              size={14}
+              color={palette.ink.secondary}
+            />
+            <Text style={[styles.actionLabel, { color: palette.ink.primary }]}>
+              Notes
+            </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => {
+              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
+                () => {},
+              );
+              onToggleIdea(item);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={item.isIdea ? 'Saved as Idea' : 'Save as Idea'}
+            style={({ pressed }) => [
+              styles.actionBtn,
+              {
+                backgroundColor: item.isIdea
                   ? palette.ink.accentSoft
                   : palette.bg.muted,
                 transform: [{ scale: pressed ? 0.96 : 1 }],
@@ -173,31 +201,33 @@ export function MediaCard({
             ]}
           >
             <Ionicons
-              name={isQueued ? 'checkmark-circle' : 'layers-outline'}
+              name={item.isIdea ? 'bulb' : 'bulb-outline'}
               size={14}
-              color={isQueued ? palette.ink.accent : palette.ink.secondary}
+              color={item.isIdea ? palette.ink.accent : palette.ink.secondary}
             />
             <Text
               style={[
-                styles.triageLabel,
+                styles.actionLabel,
                 {
-                  color: isQueued ? palette.ink.accent : palette.ink.primary,
+                  color: item.isIdea ? palette.ink.accent : palette.ink.primary,
                 },
               ]}
             >
-              {isQueued ? 'Queued' : 'Queue'}
+              {item.isIdea ? 'Idea' : 'Save Idea'}
             </Text>
           </Pressable>
 
           <Pressable
             onPress={() => {
-              triggerHaptic();
-              onSnooze(item);
+              void Haptics.notificationAsync(
+                Haptics.NotificationFeedbackType.Success,
+              ).catch(() => {});
+              onDoneAndDelete(item);
             }}
             accessibilityRole="button"
-            accessibilityLabel="Snooze item"
+            accessibilityLabel="Done and Delete"
             style={({ pressed }) => [
-              styles.triageButton,
+              styles.actionBtn,
               {
                 backgroundColor: palette.bg.muted,
                 transform: [{ scale: pressed ? 0.96 : 1 }],
@@ -205,42 +235,17 @@ export function MediaCard({
             ]}
           >
             <Ionicons
-              name="time-outline"
+              name="checkmark-done-outline"
               size={14}
-              color={palette.ink.secondary}
+              color={palette.status.live}
             />
-            <Text style={[styles.triageLabel, { color: palette.ink.primary }]}>
-              Snooze
-            </Text>
-          </Pressable>
-
-          <Pressable
-            onPress={() => {
-              triggerHaptic();
-              onArchive(item);
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={isArchived ? 'Restore to Inbox' : 'Archive item'}
-            style={({ pressed }) => [
-              styles.triageButton,
-              {
-                backgroundColor: palette.bg.muted,
-                transform: [{ scale: pressed ? 0.96 : 1 }],
-              },
-            ]}
-          >
-            <Ionicons
-              name={isArchived ? 'arrow-undo-outline' : 'archive-outline'}
-              size={14}
-              color={palette.ink.secondary}
-            />
-            <Text style={[styles.triageLabel, { color: palette.ink.primary }]}>
-              {isArchived ? 'Restore' : 'Archive'}
+            <Text style={[styles.actionLabel, { color: palette.ink.primary }]}>
+              Done
             </Text>
           </Pressable>
         </View>
-      </View>
-    </Pressable>
+      </Pressable>
+    </View>
   );
 }
 
@@ -263,10 +268,10 @@ const styles = StyleSheet.create({
     gap: 5,
     flexWrap: 'wrap',
   },
-  authorText: {
+  domainText: {
     fontSize: 12,
     fontWeight: '600',
-    maxWidth: '55%',
+    maxWidth: '48%',
   },
   dotSep: {
     fontSize: 12,
@@ -275,15 +280,25 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontVariant: ['tabular-nums'],
   },
-  statusBadge: {
+  ideaPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     paddingHorizontal: 7,
-    paddingVertical: 2,
+    paddingVertical: 2.5,
     borderRadius: 6,
+    borderWidth: 1,
     marginLeft: 'auto',
   },
-  statusBadgeText: {
+  statusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 999,
+  },
+  ideaPillText: {
     fontSize: 10.5,
-    fontWeight: '600',
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   title: {
     fontSize: 15.5,
@@ -291,9 +306,9 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     letterSpacing: -0.25,
   },
-  excerpt: {
-    fontSize: 13,
-    lineHeight: 18.5,
+  noteLine: {
+    fontSize: 12.5,
+    lineHeight: 17.5,
   },
   tagRow: {
     flexDirection: 'row',
@@ -301,10 +316,16 @@ const styles = StyleSheet.create({
     gap: 6,
     marginTop: 2,
   },
+  priorityPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  priorityText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+  },
   tagPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 6,
@@ -313,14 +334,14 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '500',
   },
-  triageRow: {
+  actionRow: {
     flexDirection: 'row',
     gap: 8,
     marginTop: 6,
     paddingTop: 10,
     borderTopWidth: 1,
   },
-  triageButton: {
+  actionBtn: {
     flex: 1,
     minHeight: 38,
     borderRadius: 8,
@@ -328,9 +349,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 5,
-    paddingHorizontal: 8,
+    paddingHorizontal: 6,
   },
-  triageLabel: {
+  actionLabel: {
     fontSize: 12,
     fontWeight: '600',
   },

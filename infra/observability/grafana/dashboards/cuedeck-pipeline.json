@@ -15,7 +15,7 @@
       }
     ]
   },
-  "description": "CueDeck end-to-end media ingestion pipeline, per-platform success/failure rates, WebP cover processing latency, RabbitMQ queue lag & DLQ, API latency, and Meilisearch p99 telemetry.",
+  "description": "CueDeck v2 link preview, permanent cover archiving, excerpt backup, per-source ingestion rates (YouTube, Shorts, Blog, LinkedIn, X, Other), RabbitMQ queue lag & DLQ, API latency, and Meilisearch media_items search p99 telemetry.",
   "editable": true,
   "fiscalYearStartMonth": 0,
   "graphTooltip": 1,
@@ -312,7 +312,7 @@
           "refId": "B"
         }
       ],
-      "title": "Ingestion Throughput by Platform (YouTube / Shorts / LinkedIn / X / Blog)",
+      "title": "Ingestion Throughput by Source (YouTube / Shorts / Blog / LinkedIn / X / Other)",
       "type": "timeseries"
     },
     {
@@ -353,7 +353,7 @@
           "refId": "A"
         }
       ],
-      "title": "Per-Platform Ingestion Success Rate (15m)",
+      "title": "Per-Source Ingestion Success Rate (15m)",
       "type": "bargauge"
     },
     {
@@ -405,7 +405,7 @@
           "refId": "C"
         }
       ],
-      "title": "WebP Cover Processing & BlurHash Latency (p50 / p95 / p99)",
+      "title": "Permanent Cover Processing & BlurHash Latency (p50 / p95 / p99)",
       "type": "timeseries"
     },
     {
@@ -549,7 +549,7 @@
       "collapsed": false,
       "gridPos": { "h": 1, "w": 24, "x": 0, "y": 32 },
       "id": 104,
-      "title": "NestJS API & Meilisearch Instant Search Latency",
+      "title": "NestJS API & Meilisearch media_items Search Latency",
       "type": "row"
     },
     {
@@ -645,7 +645,7 @@
           "refId": "C"
         }
       ],
-      "title": "Meilisearch Full-Text & Transcript Search Latency (p50 / p95 / p99)",
+      "title": "Meilisearch media_items Search Latency (p50 / p95 / p99)",
       "type": "timeseries"
     },
     {

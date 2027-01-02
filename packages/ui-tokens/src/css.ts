@@ -1,7 +1,8 @@
 import {
   themes,
-  type HighlightSwatchKey,
-  type HighlightSwatchToken,
+  type IdeaAccentToken,
+  type IdeaPriorityTokenKey,
+  type IdeaStatusTokenKey,
   type PlatformAccentToken,
   type PlatformTokenKey,
   type ThemeMode,
@@ -20,11 +21,18 @@ export function getPlatformAccent(
   return themes[mode].platforms[platform];
 }
 
-export function getHighlightSwatch(
-  color: HighlightSwatchKey,
+export function getIdeaStatusToken(
+  status: IdeaStatusTokenKey,
   mode: ThemeMode = 'light',
-): HighlightSwatchToken {
-  return themes[mode].highlights[color];
+): IdeaAccentToken {
+  return themes[mode].ideaStatus[status];
+}
+
+export function getIdeaPriorityToken(
+  priority: IdeaPriorityTokenKey,
+  mode: ThemeMode = 'light',
+): IdeaAccentToken {
+  return themes[mode].ideaPriority[priority];
 }
 
 /**
@@ -68,12 +76,20 @@ export function generateCssVariables(mode: ThemeMode): Record<string, string> {
     '--cd-ease-ui': motion.easing.cssOutQuint,
   };
 
-  for (const [key, swatch] of Object.entries(t.highlights)) {
-    vars[`--cd-hl-${key}-bg`] = swatch.bg;
-    vars[`--cd-hl-${key}-bg-hover`] = swatch.bgHover;
-    vars[`--cd-hl-${key}-border`] = swatch.border;
-    vars[`--cd-hl-${key}-text`] = swatch.text;
-    vars[`--cd-hl-${key}-dot`] = swatch.dot;
+  for (const [key, token] of Object.entries(t.ideaStatus)) {
+    vars[`--cd-idea-status-${key}-bg`] = token.bg;
+    vars[`--cd-idea-status-${key}-bg-hover`] = token.bgHover;
+    vars[`--cd-idea-status-${key}-border`] = token.border;
+    vars[`--cd-idea-status-${key}-text`] = token.text;
+    vars[`--cd-idea-status-${key}-dot`] = token.dot;
+  }
+
+  for (const [key, token] of Object.entries(t.ideaPriority)) {
+    vars[`--cd-idea-priority-${key}-bg`] = token.bg;
+    vars[`--cd-idea-priority-${key}-bg-hover`] = token.bgHover;
+    vars[`--cd-idea-priority-${key}-border`] = token.border;
+    vars[`--cd-idea-priority-${key}-text`] = token.text;
+    vars[`--cd-idea-priority-${key}-dot`] = token.dot;
   }
 
   for (const [key, plat] of Object.entries(t.platforms)) {

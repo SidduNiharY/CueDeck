@@ -1,11 +1,9 @@
 import type {
   AuthResponse,
   AuthTokens,
-  BatchTriageDto,
   Collection,
   CreateCollectionDto,
   CreateDeviceTokenDto,
-  CreateHighlightDto,
   CreateItemDto,
   CreateTagDto,
   DeltaSyncQuery,
@@ -15,27 +13,21 @@ import type {
   DlqMessage,
   DlqReplayRequest,
   DlqReplayResponse,
-  Highlight,
-  HighlightExportPayload,
-  HighlightExportQuery,
-  HighlightFilterQuery,
-  HighlightWithItem,
+  IdeaExportPayload,
+  IdeaExportQuery,
   ItemFilterQuery,
   LoginDto,
   MediaItem,
   MediaUploadResponse,
   PaginatedItemsResponse,
-  PlaybackProgress,
   RefreshTokenDto,
   RegisterDto,
+  RestoreItemDto,
   SearchQuery,
   SearchResult,
-  SnoozeItemDto,
   Tag,
   UpdateCollectionDto,
-  UpdateHighlightDto,
   UpdateItemDto,
-  UpsertPlaybackProgressDto,
   User,
 } from '@cuedeck/types';
 
@@ -79,12 +71,6 @@ export interface RequestOptions {
   signal?: AbortSignal;
   headers?: Record<string, string>;
   skipAuth?: boolean;
-}
-
-export interface PaginatedHighlightsResponse {
-  highlights: HighlightWithItem[];
-  nextCursor: string | null;
-  totalCount: number;
 }
 
 function buildQueryString(params?: Record<string, unknown>): string {
@@ -275,55 +261,16 @@ export class CueDeckApiClient {
       this.request<MediaItem>('PATCH', `/items/${id}`, { ...opts, body: dto }),
     delete: (id: string, opts?: RequestOptions) =>
       this.request<void>('DELETE', `/items/${id}`, opts),
-    snooze: (id: string, dto: SnoozeItemDto, opts?: RequestOptions) =>
-      this.request<MediaItem>('POST', `/items/${id}/snooze`, {
-        ...opts,
-        body: dto,
-      }),
-    batchTriage: (dto: BatchTriageDto, opts?: RequestOptions) =>
-      this.request<{ updatedCount: number }>('POST', '/items/batch-triage', {
-        ...opts,
-        body: dto,
-      }),
-    triggerAutoFade: (opts?: RequestOptions) =>
-      this.request<{ fadedCount: number }>('POST', '/items/auto-fade', opts),
-  };
-
-  public readonly playback = {
-    get: (itemId: string, opts?: RequestOptions) =>
-      this.request<PlaybackProgress | null>(
-        'GET',
-        `/items/${itemId}/progress`,
-        opts,
-      ),
-    upsert: (
-      itemId: string,
-      dto: UpsertPlaybackProgressDto,
-      opts?: RequestOptions,
-    ) =>
-      this.request<PlaybackProgress>('PUT', `/items/${itemId}/progress`, {
+    restore: (dto: RestoreItemDto, opts?: RequestOptions) =>
+      this.request<MediaItem>('POST', '/items/restore', {
         ...opts,
         body: dto,
       }),
   };
 
-  public readonly highlights = {
-    list: (query?: Partial<HighlightFilterQuery>, opts?: RequestOptions) =>
-      this.request<PaginatedHighlightsResponse>('GET', '/highlights', {
-        ...opts,
-        query: query as Record<string, unknown>,
-      }),
-    create: (dto: CreateHighlightDto, opts?: RequestOptions) =>
-      this.request<Highlight>('POST', '/highlights', { ...opts, body: dto }),
-    update: (id: string, dto: UpdateHighlightDto, opts?: RequestOptions) =>
-      this.request<Highlight>('PATCH', `/highlights/${id}`, {
-        ...opts,
-        body: dto,
-      }),
-    delete: (id: string, opts?: RequestOptions) =>
-      this.request<void>('DELETE', `/highlights/${id}`, opts),
-    export: (query?: Partial<HighlightExportQuery>, opts?: RequestOptions) =>
-      this.request<HighlightExportPayload>('GET', '/highlights/export', {
+  public readonly ideas = {
+    export: (query?: Partial<IdeaExportQuery>, opts?: RequestOptions) =>
+      this.request<IdeaExportPayload>('GET', '/ideas/export', {
         ...opts,
         query: query as Record<string, unknown>,
       }),
@@ -368,7 +315,12 @@ export class CueDeckApiClient {
   };
 
   public readonly media = {
-    upload: (file: Blob, filename?: string, itemId?: string, opts?: RequestOptions) => {
+    upload: (
+      file: Blob,
+      filename?: string,
+      itemId?: string,
+      opts?: RequestOptions,
+    ) => {
       const formData = new FormData();
       formData.append('file', file, filename ?? 'upload.bin');
       if (itemId) {

@@ -1,38 +1,16 @@
-import type { HighlightColor, HighlightKind, SourceType } from '@cuedeck/types';
-import type { MobileHighlight, MobileMediaItem } from '../types/mobile.js';
-import { formatDuration } from './format.js';
+import type { SearchMatchedField } from '@cuedeck/types';
+import type { MobileMediaItem } from '../types/mobile.js';
 
-export interface MobileItemSearchHit {
+export interface MobileSearchHit {
   item: MobileMediaItem;
   snippet: string;
-  matchedIn: 'title' | 'author' | 'reader' | 'tag';
-  score: number;
-}
-
-export interface MobileTranscriptSearchHit {
-  id: string;
-  item: MobileMediaItem;
-  startSec: number;
-  endSec: number;
-  timestampLabel: string;
-  text: string;
-  score: number;
-}
-
-export interface MobileHighlightSearchHit {
-  highlight: MobileHighlight;
-  itemTitle: string;
-  sourceType: SourceType;
-  kind: HighlightKind;
-  color: HighlightColor;
+  matchedField: SearchMatchedField;
   score: number;
 }
 
 export interface MobileSearchResults {
   query: string;
-  items: MobileItemSearchHit[];
-  transcripts: MobileTranscriptSearchHit[];
-  highlights: MobileHighlightSearchHit[];
+  items: MobileSearchHit[];
   totalHits: number;
 }
 
@@ -66,11 +44,7 @@ function levenshtein(a: string, b: string): number {
 }
 
 /**
- * Typo-tolerant token matcher:
- * - Exact substring match: score 10
- * - Word-prefix match: score 8
- * - 1-typo Levenshtein match (for tokens >= 4 chars): score 6
- * - 2-typo Levenshtein match (for tokens >= 7 chars): score 4
+ * Typo-tolerant token matcher aligned with CueDeck v2 `media_items` index.
  */
 export function scoreFuzzyText(haystack: string, rawQuery: string): number {
   const normHaystack = haystack.toLowerCase();
@@ -82,7 +56,6 @@ export function scoreFuzzyText(haystack: string, rawQuery: string): number {
 
   if (tokens.length === 0) return 0;
 
-  // Fast phrase bonus
   const fullQuery = tokens.join(' ');
   const exactPhraseBonus = normHaystack.includes(fullQuery) ? 6 : 0;
 
@@ -110,127 +83,109 @@ export function scoreFuzzyText(haystack: string, rawQuery: string): number {
         }
       }
     }
-    if (bestTokenScore === 0) {
-      return 0;
-    }
+    if (bestTokenScore === 0) return 0;
     totalScore += bestTokenScore;
   }
 
   return totalScore;
 }
 
-function buildSnippet(text: string, query: string, maxLen = 140): string {
+function buildSnippet(text: string, query: string, maxLen = 135): string {
   const clean = text.replace(/[#`*>\n]+/g, ' ').replace(/\s+/g, ' ').trim();
   const idx = clean.toLowerCase().indexOf(query.trim().toLowerCase());
   if (idx === -1 || clean.length <= maxLen) {
     return clean.length > maxLen ? `${clean.slice(0, maxLen).trim()}…` : clean;
   }
-  const start = Math.max(0, idx - 36);
+  const start = Math.max(0, idx - 34);
   const end = Math.min(clean.length, start + maxLen);
-  const prefix = start > 0 ? '…' : '';
-  const suffix = end < clean.length ? '…' : '';
-  return `${prefix}${clean.slice(start, end).trim()}${suffix}`;
+  return `${start > 0 ? '…' : ''}${clean.slice(start, end).trim()}${end < clean.length ? '…' : ''}`;
 }
 
+/**
+ * Searches CueDeck v2 items across `title`, `domain`, `author_name`, `tags`,
+ * `idea_notes`, `idea_checklist_text`, and `saved_excerpt` (single unified index).
+ */
 export function searchLibrary(
   rawQuery: string,
   items: readonly MobileMediaItem[],
-  highlights: readonly MobileHighlight[],
 ): MobileSearchResults {
   const query = rawQuery.trim();
   if (!query) {
-    return {
-      query: '',
-      items: [],
-      transcripts: [],
-      highlights: [],
-      totalHits: 0,
-    };
+    return { query: '', items: [], totalHits: 0 };
   }
 
-  const itemsById = new Map<string, MobileMediaItem>();
-  for (const item of items) {
-    itemsById.set(item.id, item);
-  }
-
-  const itemHits: MobileItemSearchHit[] = [];
-  const transcriptHits: MobileTranscriptSearchHit[] = [];
+  const hits: MobileSearchHit[] = [];
 
   for (const item of items) {
-    const titleScore = scoreFuzzyText(item.title, query) * 2.2;
-    const authorScore =
-      scoreFuzzyText(`${item.authorName} ${item.authorHandle ?? ''}`, query) * 1.4;
-    const tagScore = scoreFuzzyText(item.tags.join(' '), query) * 1.5;
-    const readerText = [
-      item.previewExcerpt,
-      item.readerMarkdown ?? '',
-      ...(item.threadPosts?.map((p) => p.text) ?? []),
-      ...(item.carouselSlides?.map((s) => `${s.title} ${s.caption}`) ?? []),
-    ].join(' ');
-    const readerScore = scoreFuzzyText(readerText, query);
+    const checklistText = item.ideaChecklist.map((c) => c.text).join(' · ');
 
-    const bestScore = Math.max(titleScore, authorScore, tagScore, readerScore);
-    if (bestScore > 0) {
-      let matchedIn: MobileItemSearchHit['matchedIn'] = 'reader';
-      let snippet = item.previewExcerpt;
-      if (titleScore >= bestScore) {
-        matchedIn = 'title';
-      } else if (tagScore >= bestScore) {
-        matchedIn = 'tag';
-      } else if (authorScore >= bestScore) {
-        matchedIn = 'author';
-      } else {
-        snippet = buildSnippet(readerText, query);
-      }
-      itemHits.push({ item, snippet, matchedIn, score: bestScore });
-    }
+    const candidates: Array<{
+      field: SearchMatchedField;
+      score: number;
+      sourceText: string;
+    }> = [
+      {
+        field: 'title',
+        score: scoreFuzzyText(item.title, query) * 2.4,
+        sourceText: item.title,
+      },
+      {
+        field: 'idea_notes',
+        score: scoreFuzzyText(item.ideaNotes, query) * 1.8,
+        sourceText: item.ideaNotes,
+      },
+      {
+        field: 'idea_checklist_text',
+        score: scoreFuzzyText(checklistText, query) * 1.7,
+        sourceText: checklistText,
+      },
+      {
+        field: 'tags',
+        score: scoreFuzzyText(item.tags.join(' '), query) * 1.6,
+        sourceText: item.tags.map((t) => `#${t}`).join(' '),
+      },
+      {
+        field: 'domain',
+        score: scoreFuzzyText(item.domain, query) * 1.4,
+        sourceText: item.domain,
+      },
+      {
+        field: 'author_name',
+        score:
+          scoreFuzzyText(
+            `${item.authorName} ${item.authorHandle ?? ''}`,
+            query,
+          ) * 1.3,
+        sourceText: item.authorName,
+      },
+      {
+        field: 'saved_excerpt',
+        score: scoreFuzzyText(item.savedExcerpt ?? '', query) * 1.1,
+        sourceText: item.savedExcerpt ?? '',
+      },
+    ];
 
-    if (item.transcript && item.transcript.length > 0) {
-      item.transcript.forEach((seg, idx) => {
-        const segScore = scoreFuzzyText(seg.text, query);
-        if (segScore > 0) {
-          transcriptHits.push({
-            id: `${item.id}_seg_${idx}`,
-            item,
-            startSec: seg.startSec,
-            endSec: seg.endSec,
-            timestampLabel: formatDuration(seg.startSec),
-            text: seg.text,
-            score: segScore,
-          });
-        }
+    candidates.sort((a, b) => b.score - a.score);
+    const best = candidates[0]!;
+    if (best.score > 0) {
+      const snippet =
+        best.field === 'title'
+          ? item.ideaNotes || item.savedExcerpt || item.domain
+          : buildSnippet(best.sourceText, query);
+      hits.push({
+        item,
+        snippet,
+        matchedField: best.field,
+        score: best.score,
       });
     }
   }
 
-  const highlightHits: MobileHighlightSearchHit[] = [];
-  for (const hl of highlights) {
-    const item = itemsById.get(hl.itemId);
-    const score = scoreFuzzyText(
-      `${hl.quoteText} ${hl.note ?? ''} ${item?.title ?? ''}`,
-      query,
-    );
-    if (score > 0) {
-      highlightHits.push({
-        highlight: hl,
-        itemTitle: item?.title ?? 'Saved Item',
-        sourceType: item?.sourceType ?? 'blog',
-        kind: hl.kind,
-        color: hl.color,
-        score,
-      });
-    }
-  }
-
-  itemHits.sort((a, b) => b.score - a.score);
-  transcriptHits.sort((a, b) => b.score - a.score);
-  highlightHits.sort((a, b) => b.score - a.score);
+  hits.sort((a, b) => b.score - a.score);
 
   return {
     query,
-    items: itemHits.slice(0, 20),
-    transcripts: transcriptHits.slice(0, 25),
-    highlights: highlightHits.slice(0, 20),
-    totalHits: itemHits.length + transcriptHits.length + highlightHits.length,
+    items: hits.slice(0, 30),
+    totalHits: hits.length,
   };
 }

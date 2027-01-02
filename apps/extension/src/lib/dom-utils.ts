@@ -59,19 +59,6 @@ export function toAbsoluteUrl(
   }
 }
 
-export function dedupeUrls(urls: Array<string | undefined | null>, max = 20): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const url of urls) {
-    if (!url) continue;
-    if (seen.has(url)) continue;
-    seen.add(url);
-    out.push(url);
-    if (out.length >= max) break;
-  }
-  return out;
-}
-
 export function stripTrackingParams(rawUrl: string): string {
   try {
     const url = new URL(rawUrl);
@@ -126,7 +113,6 @@ export function parseDurationToSeconds(raw: string | null | undefined): number |
   if (!raw) return undefined;
   const str = raw.trim();
 
-  // ISO-8601 duration (e.g. PT1H12M30S)
   const isoMatch = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/i.exec(str);
   if (isoMatch) {
     const h = Number(isoMatch[1] ?? 0);
@@ -136,7 +122,6 @@ export function parseDurationToSeconds(raw: string | null | undefined): number |
     return total > 0 ? total : undefined;
   }
 
-  // Colon clock format (e.g. 14:32 or 1:02:15)
   const clockMatch = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(str);
   if (clockMatch) {
     if (clockMatch[3] !== undefined) {
@@ -149,21 +134,10 @@ export function parseDurationToSeconds(raw: string | null | undefined): number |
     return Number(clockMatch[1]) * 60 + Number(clockMatch[2]);
   }
 
-  // Numeric seconds query param (e.g. "872" or "872s")
   const secMatch = /^(\d+)(?:\.\d+)?s?$/i.exec(str);
   if (secMatch) {
     const val = Number(secMatch[1]);
     return Number.isFinite(val) && val > 0 ? Math.floor(val) : undefined;
-  }
-
-  // Compound YouTube time param (e.g. "1m30s", "2h3m4s")
-  const compoundMatch = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/i.exec(str);
-  if (compoundMatch && (compoundMatch[1] || compoundMatch[2] || compoundMatch[3])) {
-    const total =
-      Number(compoundMatch[1] ?? 0) * 3600 +
-      Number(compoundMatch[2] ?? 0) * 60 +
-      Number(compoundMatch[3] ?? 0);
-    return total > 0 ? total : undefined;
   }
 
   return undefined;
@@ -238,10 +212,8 @@ export function buildSnapshot(params: {
   authorHandle?: string;
   authorAvatarUrl?: string;
   coverUrl?: string;
-  mediaUrls?: string[];
-  previewExcerpt?: string;
+  savedExcerpt?: string;
   rawText?: string;
-  rawHtml?: string;
   publishedAt?: string;
 }) {
   return {
@@ -250,14 +222,8 @@ export function buildSnapshot(params: {
     ...(params.authorHandle ? { authorHandle: params.authorHandle.slice(0, 120) } : {}),
     ...(params.authorAvatarUrl ? { authorAvatarUrl: params.authorAvatarUrl } : {}),
     ...(params.coverUrl ? { coverUrl: params.coverUrl } : {}),
-    ...(params.mediaUrls && params.mediaUrls.length > 0
-      ? { mediaUrls: params.mediaUrls.slice(0, 20) }
-      : {}),
-    ...(params.previewExcerpt
-      ? { previewExcerpt: params.previewExcerpt.slice(0, 1000) }
-      : {}),
-    ...(params.rawText ? { rawText: params.rawText.slice(0, 500_000) } : {}),
-    ...(params.rawHtml ? { rawHtml: params.rawHtml.slice(0, 2_000_000) } : {}),
+    ...(params.savedExcerpt ? { savedExcerpt: params.savedExcerpt.slice(0, 10_000) } : {}),
+    ...(params.rawText ? { rawText: params.rawText.slice(0, 20_000) } : {}),
     ...(params.publishedAt ? { publishedAt: params.publishedAt } : {}),
   };
 }

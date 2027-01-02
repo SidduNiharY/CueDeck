@@ -29,27 +29,27 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Inbox',
+          title: 'Deck',
           tabBarIcon: ({ color, size }: { color: string; size: number }) => (
-            <Ionicons name="tray-outline" size={size - 2} color={color} />
+            <Ionicons name="grid-outline" size={size - 2} color={color} />
           ),
         }}
       />
       <Tabs.Screen
-        name="queue"
+        name="ideas"
         options={{
-          title: 'Queue',
+          title: 'Ideas',
           tabBarIcon: ({ color, size }: { color: string; size: number }) => (
-            <Ionicons name="time-outline" size={size - 2} color={color} />
+            <Ionicons name="bulb-outline" size={size - 2} color={color} />
           ),
         }}
       />
       <Tabs.Screen
-        name="highlights"
+        name="projects"
         options={{
-          title: 'Vault',
+          title: 'Projects',
           tabBarIcon: ({ color, size }: { color: string; size: number }) => (
-            <Ionicons name="bookmarks-outline" size={size - 2} color={color} />
+            <Ionicons name="folder-outline" size={size - 2} color={color} />
           ),
         }}
       />

@@ -10,16 +10,20 @@ import { SearchService } from './search.service';
 
 const searchQuerySchema = z.object({
   q: z.string().trim().min(1).max(300),
-  type: z
-    .enum(['all', 'items', 'transcripts', 'highlights'])
-    .optional()
-    .default('all'),
+  section: z
+    .enum(['videos', 'blogs', 'linkedin', 'x', 'other', 'ideas'])
+    .optional(),
   sourceType: z
-    .enum(['youtube', 'youtube_short', 'linkedin', 'x', 'blog'])
+    .enum(['youtube', 'youtube_short', 'blog', 'linkedin', 'x', 'other'])
     .optional(),
-  status: z
-    .enum(['inbox', 'queued', 'archived', 'snoozed', 'cold'])
+  isIdea: z
+    .union([z.boolean(), z.enum(['true', 'false'])])
+    .transform((v) => (typeof v === 'string' ? v === 'true' : v))
     .optional(),
+  ideaStatus: z
+    .enum(['saved', 'planned', 'building', 'implemented'])
+    .optional(),
+  ideaPriority: z.enum(['low', 'medium', 'high']).optional(),
   limit: z.coerce.number().int().min(1).max(50).optional().default(20),
 });
 

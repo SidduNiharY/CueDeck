@@ -1,9 +1,13 @@
+import {
+  detectSourceTypeFromUrl,
+  extractDomainFromUrl,
+  getSectionForSourceType,
+} from '@cuedeck/types';
 import type { CapturedPageData } from '@/src/types';
 import {
   buildSnapshot,
   cleanInlineText,
   cleanText,
-  dedupeUrls,
   estimateReadTimeSeconds,
   getCanonicalLink,
   getMetaContent,
@@ -17,71 +21,42 @@ const NOISE_SELECTORS = [
   'style',
   'noscript',
   'iframe',
-  'svg',
   'nav',
   'footer',
   'aside',
   'header',
-  'form',
-  'button',
-  '[role="navigation"]',
-  '[role="banner"]',
-  '[role="complementary"]',
-  '[aria-hidden="true"]',
   '.advertisement',
   '.ad-container',
-  '.newsletter-signup',
   '.cookie-banner',
-  '.share-buttons',
-  '.social-share',
-  '.comments',
-  '#comments',
 ];
 
-const ARTICLE_ROOT_SELECTORS = [
-  'article',
-  'main [role="main"]',
-  '[itemprop="articleBody"]',
-  '.post-content',
-  '.article-content',
-  '.entry-content',
-  '.markdown-body',
-  'main',
-];
-
-function extractCleanArticleHtml(doc: Document): {
-  rawHtml?: string;
-  rawText: string;
+function extractPlainExcerpt(doc: Document): {
+  fullBodyLengthText: string;
+  excerpt: string;
 } {
-  let root: Element | null = null;
-  for (const selector of ARTICLE_ROOT_SELECTORS) {
-    const candidate = doc.querySelector(selector);
-    if (candidate && (candidate.textContent ?? '').trim().length > 120) {
-      root = candidate;
-      break;
-    }
-  }
-  if (!root) root = doc.querySelector('article') ?? doc.querySelector('main') ?? doc.body;
-  if (!root) return { rawText: '' };
+  const root =
+    doc.querySelector('article') ??
+    doc.querySelector('main [role="main"]') ??
+    doc.querySelector('[itemprop="articleBody"]') ??
+    doc.querySelector('main') ??
+    doc.body;
+
+  if (!root) return { fullBodyLengthText: '', excerpt: '' };
 
   const clone = root.cloneNode(true) as Element;
   for (const selector of NOISE_SELECTORS) {
     clone.querySelectorAll(selector).forEach((el) => el.remove());
   }
 
-  // Strip inline event handlers and style bloat
-  clone.querySelectorAll('*').forEach((el) => {
-    for (const attr of Array.from(el.attributes)) {
-      const name = attr.name.toLowerCase();
-      if (name.startsWith('on') || name === 'style' || name.startsWith('data-track')) {
-        el.removeAttribute(attr.name);
-      }
-    }
-  });
+  const fullBodyLengthText = cleanText(clone.textContent, 40_000);
+  const firstParagraphs = Array.from(clone.querySelectorAll('p'))
+    .map((p) => cleanInlineText(p.textContent))
+    .filter((t) => t.length > 40)
+    .slice(0, 2)
+    .join(' ');
 
-  const rawText = cleanText(clone.textContent, 500_000);
-  const rawHtml = clone.innerHTML.trim().slice(0, 2_000_000);
-  return { rawHtml: rawHtml || undefined, rawText };
+  const excerpt = cleanText(firstParagraphs || fullBodyLengthText, 420);
+  return { fullBodyLengthText, excerpt };
 }
 
 function extractArticleAuthor(doc: Document): string | undefined {
@@ -91,11 +66,8 @@ function extractArticleAuthor(doc: Document): string | undefined {
     'meta[name="twitter:creator"]',
     'meta[property="og:article:author"]',
   ]);
-  if (fromMeta && !fromMeta.startsWith('http')) {
-    return fromMeta;
-  }
+  if (fromMeta && !fromMeta.startsWith('http')) return fromMeta;
 
-  // Check JSON-LD
   const ldScripts = doc.querySelectorAll('script[type="application/ld+json"]');
   for (const script of Array.from(ldScripts)) {
     try {
@@ -115,17 +87,27 @@ function extractArticleAuthor(doc: Document): string | undefined {
     }
   }
 
-  const byline = doc.querySelector('[rel="author"], .author-name, .byline-name, [itemprop="author"]');
+  const byline = doc.querySelector(
+    '[rel="author"], .author-name, .byline-name, [itemprop="author"]',
+  );
   const text = cleanInlineText(byline?.textContent, 120);
   return text || undefined;
 }
 
-export function extractBlogArticle(
+/**
+ * Lightweight preview extractor for Blogs (`sourceType: 'blog'`)
+ * and generic web links (`sourceType: 'other'`).
+ */
+export function extractBlogOrWebLink(
   doc: Document,
   pageUrl: string,
   selectedText?: string,
 ): CapturedPageData {
   const canonicalUrl = getCanonicalLink(doc, pageUrl);
+  const detected = detectSourceTypeFromUrl(canonicalUrl);
+  const sourceType = detected === 'blog' ? 'blog' : 'other';
+  const section = getSectionForSourceType(sourceType);
+  const domain = extractDomainFromUrl(canonicalUrl);
 
   const title =
     getMetaContent(doc, [
@@ -134,7 +116,8 @@ export function extractBlogArticle(
     ]) ||
     cleanInlineText(doc.querySelector('h1')?.textContent, 200) ||
     cleanInlineText(doc.title, 200) ||
-    'Saved Article';
+    domain ||
+    'Saved Link';
 
   const authorName = extractArticleAuthor(doc);
 
@@ -146,27 +129,22 @@ export function extractBlogArticle(
   ]);
   let coverUrl = toAbsoluteUrl(ogImageRaw, pageUrl);
 
-  // Fallback cover: first large image inside article
-  const articleImages: Array<string | undefined> = [coverUrl];
-  doc.querySelectorAll<HTMLImageElement>('article img, main img').forEach((img) => {
-    const src = pickBestImgSrc(img, pageUrl);
-    if (src) articleImages.push(src);
-  });
-  const mediaUrls = dedupeUrls(articleImages, 12);
-  if (!coverUrl && mediaUrls.length > 0) {
-    coverUrl = mediaUrls[0];
+  if (!coverUrl) {
+    const firstImg = doc.querySelector<HTMLImageElement>('article img, main img');
+    if (firstImg) {
+      coverUrl = pickBestImgSrc(firstImg, pageUrl);
+    }
   }
 
-  const { rawHtml, rawText } = extractCleanArticleHtml(doc);
-
+  const { fullBodyLengthText, excerpt } = extractPlainExcerpt(doc);
   const metaDescription = getMetaContent(doc, [
     'meta[property="og:description"]',
     'meta[name="description"]',
     'meta[name="twitter:description"]',
   ]);
 
-  const previewExcerpt =
-    cleanInlineText(selectedText || metaDescription || rawText, 280) || undefined;
+  const savedExcerpt =
+    cleanText(selectedText || metaDescription || excerpt, 480) || undefined;
 
   const publishedAt = safeIsoDate(
     getMetaContent(doc, [
@@ -176,34 +154,35 @@ export function extractBlogArticle(
     ]) ?? doc.querySelector('time[datetime]')?.getAttribute('datetime'),
   );
 
-  const readTimeSeconds = estimateReadTimeSeconds(rawText || metaDescription || '');
+  const readTimeSeconds =
+    sourceType === 'blog'
+      ? estimateReadTimeSeconds(fullBodyLengthText || metaDescription || '')
+      : undefined;
 
   const snapshot = buildSnapshot({
     title,
     authorName,
     coverUrl,
-    mediaUrls,
-    previewExcerpt,
-    rawText: rawText || undefined,
-    rawHtml,
+    savedExcerpt,
     publishedAt,
   });
 
   return {
     url: pageUrl,
     canonicalUrl,
-    sourceType: 'blog',
+    domain,
+    sourceType,
+    section,
     title,
     authorName,
     coverUrl,
-    previewExcerpt,
-    rawText: rawText || undefined,
-    rawHtml,
-    mediaUrls,
+    savedExcerpt,
     readTimeSeconds,
-    domSnapshotCaptured: Boolean(rawHtml && rawText.length > 80),
+    excerptBackupCaptured: Boolean(savedExcerpt),
     publishedAt,
     selectedText: selectedText ? cleanText(selectedText, 2000) : undefined,
     snapshot,
   };
 }
+
+export const extractBlogArticle = extractBlogOrWebLink;

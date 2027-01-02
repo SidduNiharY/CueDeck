@@ -1,210 +1,157 @@
-# CueDeck — Design System & Product Experience Specification (`DESIGN.md`)
+# CueDeck v2 — Design System & Product Specification (`DESIGN.md`)
 
-> **Aesthetic Direction: "Quiet Studio"**  
-> Calm, editorial, tactile software for high-signal consumption — inspired by **Linear's** precision, **Readwise Reader's** typographic calm, **Craft's** tactile paper warmth, and **Arc's** thoughtful spatial polish.  
+> **Visual Bookmark Deck, Direct Redirect & Personal Ideas Studio**  
+> **Aesthetic Direction: "Quiet Studio"** — Calm, editorial, tactile warmth inspired by **Linear**, **Raindrop**, **Craft**, and **Are.na**.  
 > Applies across **Next.js Web**, **Tauri v2 Desktop (macOS / Windows)**, **Expo Mobile (iOS / Android)**, and **WXT Browser Extension**.
 
 ---
 
-## 1. Core Design Philosophy
+## 1. Core Product Philosophy (v2)
 
-1. **Content is the Hero, Chrome Whispers.** Technical talks, deep engineering essays, LinkedIn carousels, and X threads deserve a distraction-free studio. No algorithmic sidebars, no neon purple gradients, no KPI stat-card spam.
-2. **Tactile Paper & Obsidian Ink.** Both Light and Dark themes are crafted with intentional warmth and restraint — never stark `#FFFFFF` blinding white or pure `#000000` harsh black.
-3. **Unseen Details Compound.** Crisp `1px` hairline borders, subtle layered elevation, tabular monospace numerals on every duration/timestamp/shortcut, exact `scale(0.97)` press feedback, origin-aware popovers, and zero animation on high-frequency keyboard actions.
-4. **Honest Dual-State Continuity.** Every card reserves a permanent cover image slot (WebP + blurhash shimmer placeholder or deterministic typographic cover) so layouts never jump as media enriches asynchronously.
+1. **Zero Platform Mimicking.** CueDeck never rebuilds YouTube's player, LinkedIn's carousel UI, X's thread timeline, or a cloned blog reader. The original apps already do that best.
+2. **Visual Previews + Direct Redirect.** Every card leads with a crisp permanent preview thumbnail. Clicking the **thumbnail** (or `Open ↗`) jumps straight to the native app/URL.
+3. **Two Clear Intents:**
+   - **Watch / Read Once:** Consume it in its native app, then click **Done & Delete** (hard delete + 5-second Undo toast) to keep your deck clean.
+   - **Ideas to Build:** Toggle **Save as Idea** to track implementation status (`Saved`, `Planned`, `Building`, `Implemented`), priority (`Low`, `Medium`, `High`), Markdown notes, action checklists, project folder, and your own Repo/Build URL inside the lightweight **Idea Panel**.
+4. **Dedicated Sections, Never a Messy Mixed Inbox.** Every link auto-sorts into its own calm section: **Videos**, **Blogs**, **LinkedIn**, **X**, **Other Links**, plus **Ideas to Build**, **Projects**, and **Tags**.
+5. **Lightweight Plain-Text Backup.** A collapsed **Saved Excerpt Backup** accordion inside the Idea Panel preserves key plain text if an original post disappears — never mimicking the source platform.
 
 ---
 
 ## 2. Color System & Semantic Tokens
 
-All surfaces, inks, and accents are exposed via CSS custom properties (`:root` / `[data-theme="dark"]`) in `apps/web` and mirrored in `@cuedeck/ui-tokens`.
+Exposed via CSS custom properties (`:root` / `[data-theme="dark"]`) in `apps/web` and mirrored in `@cuedeck/ui-tokens`.
 
-### A. Light Theme — "Warm Paper" (Default)
+### A. Light Theme — "Warm Paper"
 | Token | Hex | Role |
 | :--- | :--- | :--- |
-| `--bg-canvas` | `#FAF8F4` | Main reading/feed canvas |
-| `--bg-sidebar` | `#F3F0E9` | Left rail & quiet secondary chrome |
-| `--bg-surface` | `#FFFFFF` | Elevated cards, modals, reader sheet |
-| `--bg-surface-hover` | `#F5F2EB` | Subtle interactive surface hover |
-| `--bg-elevated` | `#FFFFFF` | Popovers, floating toolbars, command palette |
-| `--bg-muted` | `#ECE8DF` | Segmented control tracks, pills, skeleton base |
-| `--border-hairline` | `rgba(28, 25, 23, 0.08)` | Primary crisp dividers & card outlines |
-| `--border-strong` | `rgba(28, 25, 23, 0.16)` | Active focus rings, input focus |
-| `--ink-primary` | `#1C1917` | Headlines, titles, primary text (`15.6:1` on canvas) |
-| `--ink-secondary` | `#57534E` | Excerpts, metadata, nav labels (`6.9:1` on canvas) |
-| `--ink-tertiary` | `#78716C` | Subtle timestamps, hints, placeholders (`4.6:1`) |
-| `--accent` | `#C2410C` | Signature Studio Terracotta (active cue, focus) |
-| `--accent-soft` | `rgba(194, 65, 12, 0.10)` | Active nav pill wash, soft emphasis |
+| `--bg-canvas` | `#FAF8F4` | Main deck canvas |
+| `--bg-sidebar` | `#F3F0E9` | Recessed section rail |
+| `--bg-surface` | `#FFFFFF` | Cards, Idea Panel, modals |
+| `--bg-surface-hover` | `#F6F3EC` | Subtle hover feedback |
+| `--bg-elevated` | `#FFFFFF` | Command palette & floating dialogs |
+| `--bg-muted` | `#ECE8DF` | Segmented tracks, pills, shimmer base |
+| `--border-hairline` | `rgba(28, 25, 23, 0.085)` | Crisp dividers & outlines |
+| `--border-strong` | `rgba(28, 25, 23, 0.16)` | Active borders & focus |
+| `--ink-primary` | `#1C1917` | Headlines & primary labels |
+| `--ink-secondary` | `#57534E` | Secondary metadata & notes |
+| `--ink-tertiary` | `#78716C` | Domains, durations, hints |
+| `--accent` | `#C2410C` | Signature Studio Terracotta |
 
 ### B. Dark Theme — "Obsidian Ink"
 | Token | Hex | Role |
 | :--- | :--- | :--- |
-| `--bg-canvas` | `#101113` | Calm deep charcoal-obsidian canvas |
-| `--bg-sidebar` | `#0C0D0F` | Recessed rail creating clear spatial hierarchy |
-| `--bg-surface` | `#16171B` | Cards, drawers, reader surface |
-| `--bg-surface-hover` | `#1D1F24` | Tactile hover state |
-| `--bg-elevated` | `#1E2026` | Floating toolbar, Cmd+K palette, popovers |
-| `--bg-muted` | `#23252C` | Segmented tracks, subtle pills |
-| `--border-hairline` | `rgba(255, 255, 255, 0.075)` | Crisp subtle hairline dividers |
-| `--border-strong` | `rgba(255, 255, 255, 0.16)` | Focused controls & active card outline |
-| `--ink-primary` | `#F3F1EC` | Warm ivory ink (`15.4:1` on canvas) |
-| `--ink-secondary` | `#A7A49E` | Comfortable secondary prose (`7.1:1`) |
-| `--ink-tertiary` | `#73706B` | Muted metadata & keyboard hints |
-| `--accent` | `#EA7A45` | Softened terracotta ember (high contrast on dark) |
-| `--accent-soft` | `rgba(234, 122, 69, 0.14)` | Active state wash |
+| `--bg-canvas` | `#101113` | Deep charcoal-obsidian canvas |
+| `--bg-sidebar` | `#0B0C0E` | Recessed left navigation rail |
+| `--bg-surface` | `#16171B` | Cards, Idea Panel, drawers |
+| `--bg-surface-hover` | `#1C1E23` | Tactile hover surface |
+| `--bg-elevated` | `#1E2026` | Modals & Cmd+K palette |
+| `--bg-muted` | `#22242B` | Segmented tracks & pills |
+| `--border-hairline` | `rgba(255, 255, 255, 0.075)` | Subtle crisp dividers |
+| `--ink-primary` | `#F3F1EC` | Warm ivory ink |
+| `--ink-secondary` | `#A8A49C` | Comfortable secondary ink |
+| `--ink-tertiary` | `#7B7770` | Muted metadata |
+| `--accent` | `#EA7A45` | Softened terracotta ember |
 
-### C. Sepia Reading Surface (Reader Mode Option)
-| Token | Value | Role |
-| :--- | :--- | :--- |
-| `--bg-sepia` | `#F4ECD8` | Classic paper reading mode |
-| `--ink-sepia` | `#2C2218` | Rich espresso ink for long-form essays |
-
-### D. Platform Brand Accents (Subtle, Desaturated)
-Used solely inside platform badges, icon tints, and deterministic fallback covers — never full screaming backgrounds:
+### C. Platform Brand Accents (Subtle Badges Only)
 - **YouTube / Shorts:** `#D9382E` (Light) / `#F26457` (Dark)
+- **Blogs / Articles:** `#2D7A5E` (Light) / `#58B894` (Dark)
 - **LinkedIn:** `#1D67A8` (Light) / `#5CA1E3` (Dark)
-- **X (Twitter):** `#1C1917` (Light) / `#E7E5E4` (Dark)
-- **Engineering Blog:** `#2D7A5E` (Light) / `#58B894` (Dark)
+- **X:** `#1C1917` (Light) / `#ECEAE4` (Dark)
+- **Other Links:** `#6B5B95` (Light) / `#A78BFA` (Dark)
 
-### E. Universal Highlight Swatches (Text + Video Timestamp)
-| Color | Light Wash | Light Bar/Dot | Dark Wash | Dark Bar/Dot |
-| :--- | :--- | :--- | :--- | :--- |
-| **Amber** | `rgba(245, 158, 11, 0.22)` | `#D97706` | `rgba(251, 191, 36, 0.22)` | `#FBBF24` |
-| **Emerald** | `rgba(16, 185, 129, 0.20)` | `#059669` | `rgba(52, 211, 153, 0.20)` | `#34D399` |
-| **Sky** | `rgba(14, 165, 233, 0.20)` | `#0284C7` | `rgba(56, 189, 248, 0.20)` | `#38BDF8` |
-| **Rose** | `rgba(244, 63, 94, 0.18)` | `#E11D48` | `rgba(251, 113, 133, 0.20)` | `#FB7185` |
-| **Violet** | `rgba(139, 92, 246, 0.18)` | `#7C3AED` | `rgba(167, 139, 250, 0.22)` | `#A78BFA` |
+### D. Idea Status & Priority Accents
+| Status | Light Ink / Wash | Dark Ink / Wash |
+| :--- | :--- | :--- |
+| **Saved** | `#57534E` / `rgba(87,83,78,0.10)` | `#C7C4BC` / `rgba(199,196,188,0.14)` |
+| **Planned** | `#0369A1` / `rgba(14,165,233,0.13)` | `#38BDF8` / `rgba(56,189,248,0.16)` |
+| **Building** | `#C2410C` / `rgba(194,65,12,0.12)` | `#FB923C` / `rgba(251,146,60,0.18)` |
+| **Implemented** | `#047857` / `rgba(16,185,129,0.14)` | `#34D399` / `rgba(52,211,153,0.16)` |
 
-### F. Sync & Pipeline Status
-- **Live Sync Connected:** `#16A34A` (Light) / `#4ADE80` (Dark)
-- **Syncing / Pending Ingest:** `#D97706` / `#FBBF24`
-- **Demo / Offline Mode:** `#78716C` / `#A8A29E` (calm neutral stone pill — never scary red)
-- **Failed / Attention:** `#DC2626` / `#F87171`
-
----
-
-## 3. Typography System
-
-Loaded via `next/font/google` in `apps/web` with crisp variable font fallback stacks:
-
-| Family | Font | Purpose | Tracking & Metrics |
-| :--- | :--- | :--- | :--- |
-| **Display / Editorial** | `Newsreader` (optical size, weights 400–600 + italic) | Reader Mode article titles, long-form serif body option, Vault headers, Typographic fallback covers | `-0.02em` on headings, generous `1.7` line-height in prose |
-| **UI Sans** | `Inter` (weights 400–700) | Sidebar, cards, buttons, controls, compact lists, sans reader option | `-0.015em` on UI headings, clean `1.45` card excerpts |
-| **Technical Mono** | `JetBrains Mono` (weights 400–600) | Video durations (`14:32`), transcript timestamps, reading times, keyboard hints (`⌘K`, `J`/`K`), code blocks | `font-variant-numeric: tabular-nums` always enabled |
-
-### Type Scale
-- **View Title:** `28px / 1.15`, `Newsreader` 500, `-0.025em`
-- **Reader Article H1:** `36px–42px / 1.12`, `Newsreader` 500, `-0.03em`
-- **Card Title:** `15.5px / 1.32`, `Inter` 600, `-0.015em` (clamped 2 lines)
-- **Reader Body Prose:** `17px / 1.72` default (adjustable: `15px / 17px / 19px / 21px`), measure `60ch–72ch`
-- **Metadata / Pills:** `11.5px / 1.0`, `JetBrains Mono` or `Inter` 500, tabular numerals
+| Priority | Accent |
+| :--- | :--- |
+| **High** | `#DC2626` (Light) / `#F87171` (Dark) |
+| **Medium** | `#D97706` (Light) / `#FBBF24` (Dark) |
+| **Low** | `#78716C` (Light) / `#A8A29E` (Dark) |
 
 ---
 
-## 4. Layout Architecture, Radii & Spacing
+## 3. Typography & Layout
 
-### Spacing Scale
-4px base grid (`4, 8, 12, 16, 20, 24, 32, 40, 48, 64`). Generous breathing room around editorial surfaces.
+- **Display / Editorial (`Newsreader`):** View headers, Idea Panel titles, minimal fallback covers.
+- **UI Sans (`Inter`):** Sidebar, cards, buttons, notes, checklists.
+- **Technical Mono (`JetBrains Mono`, `tabular-nums`):** Durations, read times, counts, shortcuts, checklist progress (`2/4`).
 
-### Radii
-- **Buttons, Inputs, Badges:** `8px`
-- **Segmented Pill Tracks:** `10px` (inner active pill `7px`)
-- **Rich Preview Cards:** `14px`
-- **Modals, Drawers, Cmd+K Palette:** `16px`
-- **Avatars, Status Dots, Color Swatches:** `9999px`
-
-### Elevation & Hairlines
-- **Light Mode Card:** `1px solid var(--border-hairline)` + `0 1px 2px rgba(28, 25, 23, 0.04)`; on hover: `0 8px 24px -8px rgba(28, 25, 23, 0.10), 0 2px 6px -2px rgba(28, 25, 23, 0.05)`
-- **Dark Mode Card:** `1px solid var(--border-hairline)` + subtle top inner highlight `inset 0 1px 0 rgba(255,255,255,0.035)`; hover strengthens border to `var(--border-strong)`
-- **Floating Toolbar & Cmd+K:** `backdrop-filter: blur(16px)` with translucent elevated surface + `0 16px 40px -8px rgba(0, 0, 0, 0.22)`
+### Navigation Architecture
+1. **Sections** (auto-sorted by source type):
+   - **Videos** (YouTube + Shorts) — Time-Budget pills (`All`, `Quick <3m`, `Break 5–10m`, `Deep Dive 20m+`)
+   - **Blogs** (Engineering articles) — Time-Budget pills (`All`, `Quick <3m`, `Break 5–10m`, `Deep Dive 20m+`)
+   - **LinkedIn**
+   - **X**
+   - **Other Links**
+2. **Workspace**:
+   - **Ideas to Build** (`isIdea === true`) — Status pills, Priority select, Source filter, **Export Ideas** (`Markdown`, `Obsidian`, `Notion`, `JSON`).
+3. **Projects** (custom folders) & **Tags**.
 
 ### Responsive Breakpoints
-- **Desktop (`>= 1280px`):** Collapsible `248px` sidebar (`64px` collapsed rail), fluid 3-column editorial grid (4-col on ultrawide `>= 1680px`), Studio Player with `380px` synced transcript sidebar.
-- **Tablet / Compact Desktop (`768px – 1279px`):** Collapsible icon rail or slide-over nav, 2-column editorial grid, stacked transcript toggle drawer.
-- **Mobile (`< 768px`, verified at `390×844`):** Single-column editorial feed, sticky compact top bar with search + capture + menu drawer trigger, bottom quick-action sheet, horizontal scroll-snap time-budget & platform pills, touch-friendly `44px` tap targets.
+- **Desktop (`>= 1280px`):** Collapsible `248px` sidebar (`64px` rail), 3-column card grid (4-col on `2xl`), `440px` slide-over Idea Panel.
+- **Mobile (`< 768px`, verified at `390×844`):** Single-column visual deck, sticky compact header with menu/search/theme/capture, horizontal scrollable filter pills with soft fade mask, full-height Idea Panel sheet.
 
 ---
 
-## 5. Motion & Interaction Craft (Emil Kowalski Discipline)
+## 4. Card Anatomy (Split Action)
 
-1. **Frequency-Gated Motion:**
-   - **Zero animation** on high-frequency keyboard actions (`J`/`K` card focus movement, `Cmd+K` palette open/close, instant transcript jump).
-   - **Snappy 120–160ms `ease-out`** on hover pills, tooltips, button `:active` press (`scale(0.97)`).
-   - **Custom Curves Only:**
-     - `--ease-out: cubic-bezier(0.23, 1, 0.32, 1)`
-     - `--ease-in-out: cubic-bezier(0.77, 0, 0.175, 1)`
-     - `--ease-drawer: cubic-bezier(0.32, 0.72, 0, 1)`
-2. **Never Animate From `scale(0)`.** Popovers, floating highlight toolbar, and modals always start from `scale(0.95) + opacity: 0`.
-3. **Origin-Aware Popovers.** Snooze popover, color menus, and typography controls scale from their trigger anchor; centered modals keep `transform-origin: center`.
-4. **GPU-Only Properties.** Animate `transform` and `opacity` only — never `width`, `height`, `padding`, or `margin`. Never use `transition: all`.
-5. **Respect `prefers-reduced-motion` & Touch Hover.** Wrap hover lifts inside `@media (hover: hover) and (pointer: fine)` and collapse spatial transitions to gentle opacity fades under `prefers-reduced-motion: reduce`.
-6. **Tactile Segmented Tabs.** Time-budget smart queue pills use a sliding shared-layout indicator (`transform` + crisp spring `{ duration: 0.28, bounce: 0.1 }`).
-
----
-
-## 6. Component & Platform Guidelines
-
-### A. Platform-Aware Preview Cards (Web / Desktop / Mobile)
-- **YouTube (`16:9`):** HD cover slot + bottom-left monospace duration pill (`42:18`) + chapter count badge + thin accent resume progress bar hugging the bottom edge (`Resume 14:32`).
-- **YouTube Short (`9:16` / portrait framed in `16:10` stage):** Blurred ambient backdrop behind crisp centered vertical preview + `SHORT` micro-badge + duration pill.
-- **Engineering Blog (`16:10`):** Cover image or crisp Newsreader typographic fallback cover + domain badge + reading time pill (`8 min read`) + 3-line excerpt.
-- **LinkedIn Post / Carousel (`16:10`):** Clean post preview, author name & role, `1/5` carousel slide indicator badge, archived cover preview.
-- **X (Twitter) Thread (`16:10`):** Deterministic editorial typographic quote cover when text-only (showing `@handle`, subtle X mark, opening hook in Newsreader) + `Thread · 9 posts` pill.
-- **Hover Quick-Actions (Desktop fine pointer):** Smooth floating action cluster in top-right (`Queue`, `Archive`, `Snooze`, `Open`) — never obscuring the headline or duration badge.
-
-### B. Distraction-Free Reader Mode
-- Top hairline reading progress indicator synced with scroll depth.
-- Clean floating utility header: Back, Item Metadata, Typography Popover (`Serif / Sans`, `S / M / L / XL`, `Narrow / Balanced / Wide`, `Paper / Sepia / Ink`), Highlights Drawer toggle, Mark Done / Archive.
-- LinkedIn swipeable multi-slide carousel viewer with keyboard Left/Right arrows + dot strip.
-- X unrolled thread timeline with vertical hairline thread connector, preserved inline images, and tweet counter.
-- **Inline Text Selection Toolbar:** Appears smoothly above any selected text (`opacity + scale(0.96)`), offering 5 color dots + "Add note" input + immediate persistence.
-
-### C. Distraction-Free YouTube Studio Player
-- Clean 16:9 player stage with zero recommended videos (`youtube-nocookie.com/embed/...` with `rel=0&modestbranding=1`) PLUS an interactive built-in studio playback simulator fallback so timestamps, chapters, transcript auto-scroll, and "Highlight Moment" work seamlessly even offline or when embeds are restricted.
-- Interactive Chapter Pills strip below player (highlights active chapter, click seeks immediately).
-- **1-Click "Highlight Moment" Bar:** Captures `[currentTime - 15s, currentTime + 15s]` (adjustable range), automatically extracts matching transcript text, allows color selection + note, and pins the moment directly on the progress timeline.
-- **Synced Transcript Sidebar:** Live search input inside transcript, auto-highlights active spoken line, click any timestamp to jump immediately.
-
-### D. Unified Highlights Vault & Export
-- Editorial cards grouped by source or flat stream, filterable by **Kind** (`All / Text / Video Moments`), **Color**, **Platform**, and **Tag**.
-- Live **Export Modal** supporting **Markdown**, **Obsidian** (with YAML frontmatter + callout blocks + timestamp deep-links), and **Notion-friendly** formatting, with live preview, 1-click Copy, and `.md` download.
-
-### E. `Cmd+K` Instant Search Palette
-- Zero open/close animation for instant keyboard responsiveness.
-- Searches across **titles**, **authors**, **Reader Markdown**, **highlights & notes**, and **YouTube spoken transcripts**.
-- Video transcript hits display a highlighted matched snippet + monospace timestamp badge (`14:32`); pressing Enter opens the video Studio Player seeked directly to that second.
-
-### F. Cross-Platform Parity Notes
-- **Tauri v2 Desktop (`apps/desktop`):** Wraps `apps/web` static export cleanly (`NEXT_PUBLIC_STATIC_EXPORT` friendly). Reserves clean macOS/Windows header breathing room and `Cmd/Ctrl+Shift+S` global quick capture hook.
-- **Expo Mobile (`apps/mobile`):** Shares exact Warm Paper / Obsidian Ink hex values, platform accents, highlight swatches, and Time-Budget pill labels (`Quick <3m`, `Break 5–10m`, `Deep Dive 20m+`) with bottom tab navigation (`Inbox`, `Queue`, `Vault`, `Search`).
-- **WXT Browser Extension (`apps/extension`):** Compact `340px` popover styled in the exact same surface/hairline/terracotta tokens showing instant detected platform badge, cover thumbnail preview, collection/tag picker, and `<150ms` save confirmation.
+- **Top Thumbnail Zone (`<a href={canonicalUrl} target="_blank">`):**
+  - Permanent `16:10` slot (Shorts framed gracefully at `9:16` inside dark ambient plate) with safe `imgRef.complete` shimmer removal.
+  - Gentle dark-mode cover toning (`brightness(0.88) contrast(1.04)`) and inset hairline ring.
+  - Text-only fallback covers render a calm, minimal editorial card (**title + domain + accent dot** — never imitating a tweet or LinkedIn post).
+  - Top-left: subtle platform badge (`YouTube`, `Short`, `Blog`, `LinkedIn`, `X`, `Link`).
+  - Top-right (on hover): crisp `Open ↗` pill.
+  - Bottom-left (Videos & Blogs): monospace duration or read-time pill.
+- **Bottom Footer Zone (opens Idea Panel):**
+  - 2-line title, domain/author meta row.
+  - If promoted as Idea: compact status badge + checklist ratio (e.g., `Building · 2/4`).
+  - If personal note exists: quiet 1-line truncated note preview.
+  - Action cluster: **Idea Panel** button, **Save as Idea** lightbulb toggle, **Done & Delete** checkmark/trash button (triggers **5-second Undo toast**).
 
 ---
 
-## 7. Keyboard Shortcut Map
+## 5. Idea Panel (Right Slide-Over)
+
+- Preview thumbnail (links externally) + **"Open in {Platform} ↗"** primary CTA + **"Done & Delete"** button.
+- **Save as Idea** toggle switch.
+- **Status** segmented selector (`Saved | Planned | Building | Implemented`) & **Priority** selector (`Low | Medium | High`).
+- **Implementation Notes** (auto-saving Markdown textarea).
+- **Action Checklist** (add step, toggle check with live progress bar, delete step).
+- **Projects & Tags** assignment chips + **My Repo / Build URL** input with clickable open link button.
+- **Collapsed "Saved Excerpt Backup" Accordion** (closed by default; plain-text backup only, zero source platform styling).
+
+---
+
+## 6. Motion & Keyboard Craft (Emil Kowalski Discipline)
+
+- **Zero animation** on high-frequency keyboard actions (`Cmd+K`, `J`/`K` focus ring, `Esc`).
+- **Snappy 140–220ms `cubic-bezier(0.23, 1, 0.32, 1)`** on buttons (`scale(0.97)` on `:active`), popovers, and Idea Panel slide-over (`cubic-bezier(0.32, 0.72, 0, 1)`).
+- GPU-only (`transform`, `opacity`), gated hover lifts (`@media (hover: hover) and (pointer: fine)`), and full `prefers-reduced-motion` support.
 
 | Key | Action |
 | :--- | :--- |
-| `Cmd/Ctrl + K` | Open Instant Search & Transcript Jump |
-| `N` | Open Quick Capture modal |
-| `J` / `K` | Move card selection down / up |
-| `Enter` | Open selected item in Reader or YouTube Studio |
-| `Q` | Toggle selected item in Queue |
-| `E` | Archive selected item |
-| `S` | Open Snooze picker for selected item |
-| `H` | Jump to Highlights Vault (or Highlight Moment in player) |
-| `Space` | Play / Pause (in Studio Player) |
-| `←` / `→` | Seek ±10s (Player) or Previous/Next Slide (LinkedIn Carousel) |
-| `T` | Toggle Light (Warm Paper) / Dark (Obsidian Ink) theme |
-| `?` | Toggle Keyboard Shortcuts cheat sheet |
-| `Esc` | Close active modal / popover / reader |
+| `⌘K` / `Ctrl+K` | Instant Search (titles, domains, tags, notes, checklists, excerpts) |
+| `⌘↵` (in search) | Open external original URL directly |
+| `N` | Quick Capture URL (with "Save to Ideas" toggle) |
+| `J` / `K` | Move card selection |
+| `Enter` | Open Idea Panel for selected card |
+| `O` | Open original external URL for selected card |
+| `I` | Toggle "Save as Idea" for selected card |
+| `D` / `Backspace` | Done & Delete selected card (5s Undo) |
+| `T` | Toggle Warm Paper / Obsidian Ink |
+| `?` | Keyboard shortcuts cheat sheet |
+| `Esc` | Close active panel / modal |
 
 ---
 
-## 8. Accessibility Baseline
-- Minimum WCAG AA contrast (`>= 4.5:1`) for all body and metadata text in both Warm Paper and Obsidian Ink themes.
-- Full keyboard navigation with visible `2px` terracotta-tinted focus rings (`:focus-visible`).
-- Proper `aria-label`, `role="dialog"`, `role="tablist"`, `aria-pressed`, and screen-reader labels on every icon-only control.
-- Minimum `44×44px` effective touch targets on mobile viewports.
-- Honor `prefers-reduced-motion: reduce` globally.
+## 7. Persistence & Cross-Platform Parity
+
+- Browser state persists to `localStorage` under **`cuedeck_v2_state`** (items, edits, Idea metadata, checklists, projects, deletes) with a 1-click **Reset Demo** action in the sidebar footer.
+- Auto-probes NestJS API (`NEXT_PUBLIC_API_URL=http://localhost:4000/api/v1`) and WebSocket (`ws://localhost:4000/ws`) cleanly without blocking offline Demo Studio.
+- Static export (`STATIC_EXPORT=true next build` → `apps/web/out/`) powers **Tauri v2 Desktop** seamlessly.

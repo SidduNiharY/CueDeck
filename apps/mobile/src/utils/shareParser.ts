@@ -1,6 +1,10 @@
-import { detectSourceTypeFromUrl, type SourceType } from '@cuedeck/types';
+import {
+  detectSourceTypeFromUrl,
+  extractDomainFromUrl,
+  getSectionForSourceType,
+  type SourceType,
+} from '@cuedeck/types';
 import type { ParsedSharePayload, RawSharePayload } from '../types/mobile.js';
-import { extractDomain, extractYouTubeId } from './format.js';
 
 const URL_REGEX = /https?:\/\/[^\s<>"')\]}]+/gi;
 
@@ -27,8 +31,8 @@ function stripTrailingPunctuation(raw: string): string {
 }
 
 /**
- * Extracts the first HTTP(S) URL from either `webUrl` or freeform share text
- * (e.g. LinkedIn / X / YouTube mobile share sheets often send "Title https://...").
+ * Extracts the first HTTP(S) URL from `webUrl` or freeform share text
+ * (e.g., LinkedIn / X / YouTube mobile share sheets often send "Title https://...").
  */
 export function extractUrlFromShareText(text?: string | null): string | null {
   if (!text) return null;
@@ -38,7 +42,6 @@ export function extractUrlFromShareText(text?: string | null): string | null {
   if (match && match[0]) {
     return stripTrailingPunctuation(match[0]);
   }
-  // Support bare domain paste like "engineering.cuedeck.dev/sync"
   if (/^[a-z0-9-]+(\.[a-z0-9-]+)+(\/\S*)?$/i.test(trimmed)) {
     return `https://${trimmed}`;
   }
@@ -46,41 +49,21 @@ export function extractUrlFromShareText(text?: string | null): string | null {
 }
 
 /**
- * Parses YouTube `t` / `start` query parameters (`90`, `1m30s`, `1h2m3s`).
- */
-export function parseYouTubeStartSeconds(url: URL): number | undefined {
-  const raw = url.searchParams.get('t') ?? url.searchParams.get('start');
-  if (!raw) return undefined;
-  if (/^\d+$/.test(raw)) {
-    const val = Number.parseInt(raw, 10);
-    return val > 0 ? val : undefined;
-  }
-  const match = raw.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/i);
-  if (!match) return undefined;
-  const hours = match[1] ? Number.parseInt(match[1], 10) : 0;
-  const mins = match[2] ? Number.parseInt(match[2], 10) : 0;
-  const secs = match[3] ? Number.parseInt(match[3], 10) : 0;
-  const total = hours * 3600 + mins * 60 + secs;
-  return total > 0 ? total : undefined;
-}
-
-/**
  * Normalizes a shared URL by stripping mobile tracking parameters while preserving
- * meaningful query params (`v`, `list`, `t` on YouTube).
+ * meaningful params (`v`, `list` on YouTube).
  */
 export function canonicalizeSharedUrl(rawUrl: string): string {
   try {
     const parsed = new URL(rawUrl);
     const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
-    const isX = host === 'x.com' || host === 'twitter.com' || host === 'mobile.twitter.com';
+    const isX =
+      host === 'x.com' || host === 'twitter.com' || host === 'mobile.twitter.com';
 
-    const keys = [...parsed.searchParams.keys()];
-    for (const key of keys) {
+    for (const key of [...parsed.searchParams.keys()]) {
       const lower = key.toLowerCase();
       if (TRACKING_PARAMS.has(lower)) {
         parsed.searchParams.delete(key);
       } else if (isX && (lower === 's' || lower === 't')) {
-        // X mobile share appends ?s=20&t=... tracking tokens
         parsed.searchParams.delete(key);
       }
     }
@@ -100,11 +83,15 @@ export function canonicalizeSharedUrl(rawUrl: string): string {
 
 function extractAuthorHandle(url: URL, sourceType: SourceType): string | undefined {
   const segments = url.pathname.split('/').filter(Boolean);
-  if (sourceType === 'x' && segments[0] && segments[0] !== 'i' && segments[0] !== 'intent') {
+  if (
+    sourceType === 'x' &&
+    segments[0] &&
+    segments[0] !== 'i' &&
+    segments[0] !== 'intent'
+  ) {
     return `@${segments[0].replace(/^@/, '')}`;
   }
   if (sourceType === 'linkedin') {
-    // /posts/arjunmehta_slug or /in/arjunmehta
     if (segments[0] === 'posts' && segments[1]) {
       const handle = segments[1].split('_')[0];
       return handle ? `@${handle}` : undefined;
@@ -116,18 +103,19 @@ function extractAuthorHandle(url: URL, sourceType: SourceType): string | undefin
   return undefined;
 }
 
-function deriveTitleFromUrl(url: URL, sourceType: SourceType, authorHandle?: string): string {
+function deriveTitleFromUrl(
+  url: URL,
+  sourceType: SourceType,
+  domain: string,
+  authorHandle?: string,
+): string {
   const segments = url.pathname.split('/').filter(Boolean);
   const last = segments[segments.length - 1];
 
-  if (sourceType === 'youtube_short') {
-    return 'Saved YouTube Short';
-  }
-  if (sourceType === 'youtube') {
-    return 'Saved YouTube Video';
-  }
+  if (sourceType === 'youtube_short') return 'Saved YouTube Short';
+  if (sourceType === 'youtube') return 'Saved YouTube Video';
   if (sourceType === 'x') {
-    return authorHandle ? `Thread by ${authorHandle}` : 'Saved X Post';
+    return authorHandle ? `Post by ${authorHandle}` : 'Saved X Link';
   }
   if (sourceType === 'linkedin') {
     if (last && last.includes('_')) {
@@ -142,7 +130,7 @@ function deriveTitleFromUrl(url: URL, sourceType: SourceType, authorHandle?: str
         return readable.charAt(0).toUpperCase() + readable.slice(1);
       }
     }
-    return authorHandle ? `LinkedIn post by ${authorHandle}` : 'Saved LinkedIn Post';
+    return authorHandle ? `LinkedIn post by ${authorHandle}` : 'Saved LinkedIn Link';
   }
 
   if (last) {
@@ -154,18 +142,15 @@ function deriveTitleFromUrl(url: URL, sourceType: SourceType, authorHandle?: str
       return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
     }
   }
-  return extractDomain(url.toString());
+  return domain || 'Saved Link';
 }
 
 /**
  * Parses an incoming iOS Share Extension or Android ACTION_SEND payload into a
- * normalized CueDeck capture payload ready for instant `<150ms` persistence.
+ * normalized CueDeck v2 link payload with dedicated section routing (`videos`,
+ * `blogs`, `linkedin`, `x`, `other`) and a lightweight plain-text `savedExcerpt` backup.
  */
 export function parseShareIntentPayload(raw: RawSharePayload): ParsedSharePayload {
-  const mediaUris = (raw.files ?? [])
-    .filter((f) => Boolean(f?.path))
-    .map((f) => f.path);
-
   const rawUrl =
     (raw.webUrl && extractUrlFromShareText(raw.webUrl)) ??
     extractUrlFromShareText(raw.text);
@@ -175,18 +160,19 @@ export function parseShareIntentPayload(raw: RawSharePayload): ParsedSharePayloa
       valid: false,
       url: null,
       canonicalUrl: null,
-      sourceType: 'blog',
+      sourceType: 'other',
+      section: 'other',
       domain: '',
       title: raw.title?.trim() || 'Shared Note',
-      rawText: raw.text?.trim() || undefined,
-      mediaUris,
+      savedExcerpt: raw.text?.trim()?.slice(0, 600) || undefined,
       reason: 'No URL detected in shared payload',
     };
   }
 
   const canonicalUrl = canonicalizeSharedUrl(rawUrl);
   const sourceType = detectSourceTypeFromUrl(canonicalUrl);
-  const domain = extractDomain(canonicalUrl);
+  const section = getSectionForSourceType(sourceType);
+  const domain = extractDomainFromUrl(canonicalUrl);
 
   let parsedUrl: URL;
   try {
@@ -196,25 +182,16 @@ export function parseShareIntentPayload(raw: RawSharePayload): ParsedSharePayloa
       valid: false,
       url: rawUrl,
       canonicalUrl: null,
-      sourceType: 'blog',
+      sourceType: 'other',
+      section: 'other',
       domain,
       title: raw.title?.trim() || 'Invalid URL',
-      mediaUris,
       reason: 'Malformed URL',
     };
   }
 
   const authorHandle = extractAuthorHandle(parsedUrl, sourceType);
-  const youtubeVideoId =
-    sourceType === 'youtube' || sourceType === 'youtube_short'
-      ? extractYouTubeId(canonicalUrl)
-      : undefined;
-  const startSeconds =
-    sourceType === 'youtube' || sourceType === 'youtube_short'
-      ? parseYouTubeStartSeconds(parsedUrl)
-      : undefined;
 
-  // Strip the URL itself out of surrounding share text to obtain clean title/excerpt copy
   const surroundingText = (raw.text ?? '')
     .replace(URL_REGEX, '')
     .replace(/\s+/g, ' ')
@@ -231,31 +208,24 @@ export function parseShareIntentPayload(raw: RawSharePayload): ParsedSharePayloa
   const title =
     metaTitle ||
     titleFromCopy ||
-    deriveTitleFromUrl(parsedUrl, sourceType, authorHandle);
+    deriveTitleFromUrl(parsedUrl, sourceType, domain, authorHandle);
 
-  const previewExcerpt =
-    raw.description?.trim() ||
-    (surroundingText.length > 0 && surroundingText !== title
-      ? surroundingText.slice(0, 400)
-      : undefined);
+  const savedExcerpt =
+    raw.description?.trim().slice(0, 600) ||
+    (surroundingText.length > 0 ? surroundingText.slice(0, 600) : undefined);
 
-  const authorName = authorHandle
-    ? authorHandle.replace(/^@/, '')
-    : domain;
+  const authorName = authorHandle ? authorHandle.replace(/^@/, '') : domain;
 
   return {
     valid: true,
     url: rawUrl,
     canonicalUrl,
     sourceType,
+    section,
     domain,
     title,
     authorHandle,
     authorName,
-    previewExcerpt,
-    rawText: surroundingText || undefined,
-    youtubeVideoId,
-    startSeconds,
-    mediaUris,
+    savedExcerpt,
   };
 }

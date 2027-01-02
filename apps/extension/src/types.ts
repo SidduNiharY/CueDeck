@@ -1,24 +1,26 @@
-import type { ExtensionDomSnapshot, SourceType } from '@cuedeck/types';
+import type {
+  ContentSection,
+  ExtensionDomSnapshot,
+  IdeaPriority,
+  SourceType,
+} from '@cuedeck/types';
 
 export interface CapturedPageData {
   url: string;
   canonicalUrl: string;
+  domain: string;
   sourceType: SourceType;
+  section: Exclude<ContentSection, 'ideas'>;
   title: string;
   authorName?: string;
   authorHandle?: string;
   authorAvatarUrl?: string;
   coverUrl?: string;
-  previewExcerpt?: string;
+  savedExcerpt?: string;
   rawText?: string;
-  rawHtml?: string;
-  mediaUrls: string[];
   durationSeconds?: number;
   readTimeSeconds?: number;
-  currentTimestampSeconds?: number;
-  slideCount?: number;
-  threadCount?: number;
-  domSnapshotCaptured: boolean;
+  excerptBackupCaptured: boolean;
   publishedAt?: string;
   selectedText?: string;
   snapshot: ExtensionDomSnapshot;
@@ -30,22 +32,25 @@ export interface ExtensionSettings {
   webAppUrl: string;
   theme: 'system' | 'light' | 'dark';
   demoMode: boolean;
-  autoCaptureDom: boolean;
+  autoSaveExcerpt: boolean;
   defaultCollectionId?: string;
 }
 
 export interface RecentSaveEntry {
   id: string;
   url: string;
+  domain: string;
   title: string;
   sourceType: SourceType;
+  section: ContentSection;
   coverUrl?: string;
   authorName?: string;
   authorHandle?: string;
   savedAt: string;
   status: 'saved' | 'queued' | 'demo';
-  domSnapshotCaptured: boolean;
-  currentTimestampSeconds?: number;
+  isIdea: boolean;
+  ideaPriority?: IdeaPriority;
+  excerptBackupCaptured: boolean;
 }
 
 export interface ExtensionCollectionOption {
@@ -63,9 +68,12 @@ export interface QuickSaveRequestMessage {
   type: 'CUEDECK_QUICK_SAVE';
   capture: CapturedPageData;
   titleOverride?: string;
+  isIdea?: boolean;
+  ideaPriority?: IdeaPriority;
+  ideaNotes?: string;
   collectionIds?: string[];
   tagNames?: string[];
-  captureSnapshot?: boolean;
+  saveExcerptBackup?: boolean;
 }
 
 export interface FlushQueueMessage {
@@ -102,5 +110,5 @@ export const DEFAULT_EXTENSION_SETTINGS: ExtensionSettings = {
   webAppUrl: 'http://localhost:3000',
   theme: 'system',
   demoMode: true,
-  autoCaptureDom: true,
+  autoSaveExcerpt: true,
 };

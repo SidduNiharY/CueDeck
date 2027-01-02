@@ -1,11 +1,11 @@
 "use client";
 
 import React from "react";
-import { Play, BookOpen, Film } from "lucide-react";
+import { Play, BookOpen, Film, Globe } from "lucide-react";
 import type { SourceType } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn, getSourceLabel } from "@/lib/utils";
 
-/** Minimal editorial CueDeck mark: layered cue cards with a play/bookmark notch */
+/** Minimal editorial CueDeck mark: layered visual cue cards with play notch */
 export function CueDeckMark({ className }: { className?: string }) {
   return (
     <svg
@@ -14,14 +14,7 @@ export function CueDeckMark({ className }: { className?: string }) {
       aria-hidden="true"
       className={cn("h-6 w-6 shrink-0", className)}
     >
-      <rect
-        x="3"
-        y="5"
-        width="18"
-        height="18"
-        rx="4.5"
-        fill="var(--accent)"
-      />
+      <rect x="3" y="5" width="18" height="18" rx="4.5" fill="var(--accent)" />
       <rect
         x="8"
         y="2.5"
@@ -33,10 +26,7 @@ export function CueDeckMark({ className }: { className?: string }) {
         strokeWidth="1.5"
         strokeOpacity="0.85"
       />
-      <path
-        d="M14.2 8.2L19.4 11L14.2 13.8V8.2Z"
-        fill="var(--accent)"
-      />
+      <path d="M14.2 8.2L19.4 11L14.2 13.8V8.2Z" fill="var(--accent)" />
     </svg>
   );
 }
@@ -78,6 +68,9 @@ export function PlatformGlyph({
       </span>
     );
   }
+  if (sourceType === "other") {
+    return <Globe className={cn("h-3 w-3", className)} />;
+  }
   return <BookOpen className={cn("h-3 w-3", className)} />;
 }
 
@@ -90,14 +83,14 @@ export function PlatformBadge({
   compact?: boolean;
   className?: string;
 }) {
-  const styles: Record<SourceType, { label: string; colorVar: string }> = {
-    youtube: { label: "YouTube", colorVar: "var(--brand-youtube)" },
-    youtube_short: { label: "Short", colorVar: "var(--brand-youtube)" },
-    linkedin: { label: "LinkedIn", colorVar: "var(--brand-linkedin)" },
-    x: { label: "Thread", colorVar: "var(--brand-x)" },
-    blog: { label: "Blog", colorVar: "var(--brand-blog)" },
+  const colorVar: Record<SourceType, string> = {
+    youtube: "var(--brand-youtube)",
+    youtube_short: "var(--brand-youtube)",
+    blog: "var(--brand-blog)",
+    linkedin: "var(--brand-linkedin)",
+    x: "var(--brand-x)",
+    other: "var(--brand-other)",
   };
-  const cfg = styles[sourceType];
 
   return (
     <span
@@ -106,10 +99,15 @@ export function PlatformBadge({
         className
       )}
     >
-      <span style={{ color: cfg.colorVar }} className="inline-flex items-center">
+      <span
+        style={{ color: colorVar[sourceType] }}
+        className="inline-flex items-center"
+      >
         <PlatformGlyph sourceType={sourceType} />
       </span>
-      {!compact && <span>{cfg.label}</span>}
+      {!compact && (
+        <span>{sourceType === "x" ? "Post" : getSourceLabel(sourceType)}</span>
+      )}
     </span>
   );
 }

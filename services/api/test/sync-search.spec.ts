@@ -1,6 +1,5 @@
 import { JwtService } from '@nestjs/jwt';
 import { DatabaseService } from '../src/database/database.service';
-import { PlaybackService } from '../src/playback/playback.service';
 import { RedisService } from '../src/redis/redis.service';
 import { SearchService } from '../src/search/search.service';
 import { StorageService } from '../src/storage/storage.service';
@@ -17,7 +16,6 @@ function makeChain(result: unknown) {
     'limit',
     'orderBy',
     'values',
-    'onConflictDoUpdate',
     'returning',
   ];
   for (const m of methods) {
@@ -28,64 +26,11 @@ function makeChain(result: unknown) {
   return chain;
 }
 
-describe('Playback Sync, Delta Sync, WebSocket Gateway & Search Fallback', () => {
+describe('Delta Sync, Native WebSocket Gateway & Unified v2 Media Search Fallback', () => {
   const userId = '550e8400-e29b-41d4-a716-446655440000';
   const itemId = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
-  const now = new Date('2027-01-01T16:00:00.000Z');
 
-  it('upserts playback progress at 14:32 (872s) and broadcasts playback.updated across devices', async () => {
-    const dbMock = {
-      select: jest
-        .fn()
-        .mockReturnValueOnce(makeChain([{ id: itemId }]))
-        .mockReturnValueOnce(makeChain([])),
-      insert: jest.fn().mockReturnValueOnce(
-        makeChain([
-          {
-            id: '990e8400-e29b-41d4-a716-446655440009',
-            itemId,
-            userId,
-            positionSeconds: 872,
-            scrollPercent: 0,
-            completed: false,
-            updatedAt: now,
-          },
-        ]),
-      ),
-    };
-    const redisMock = { publishUserEvent: jest.fn().mockResolvedValue(undefined) };
-    const syncMock = { recordEvent: jest.fn().mockResolvedValue(88) };
-
-    const service = new PlaybackService(
-      { db: dbMock } as unknown as DatabaseService,
-      redisMock as unknown as RedisService,
-      syncMock as unknown as SyncService,
-    );
-
-    const saved = await service.upsert(userId, itemId, {
-      positionSeconds: 872,
-    });
-
-    expect(saved.positionSeconds).toBe(872);
-    expect(saved.completed).toBe(false);
-    expect(syncMock.recordEvent).toHaveBeenCalledWith(
-      userId,
-      'playback_progress',
-      itemId,
-      'updated',
-      expect.objectContaining({ positionSeconds: 872 }),
-    );
-    expect(redisMock.publishUserEvent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'playback.updated',
-        userId,
-        itemId,
-        seq: 88,
-      }),
-    );
-  });
-
-  it('authenticates native WebSocket client, responds to ping/pong, and fans out live Redis events', async () => {
+  it('authenticates native WebSocket client, responds to ping/pong, and fans out v2 Redis events', async () => {
     const jwtService = new JwtService({
       secret: 'cuedeck-dev-jwt-secret-change-in-production',
     });
@@ -119,27 +64,33 @@ describe('Playback Sync, Delta Sync, WebSocket Gateway & Search Fallback', () =>
     );
 
     await redis.publishUserEvent({
-      type: 'playback.updated',
+      type: 'item.updated',
       userId,
       itemId,
-      payload: { positionSeconds: 872 },
+      payload: { isIdea: true, ideaStatus: 'building' },
     });
 
-    const parsed = sentFrames.map((f) => JSON.parse(f) as { type: string; ts?: number; event?: { type: string } });
+    const parsed = sentFrames.map(
+      (f) =>
+        JSON.parse(f) as {
+          type: string;
+          ts?: number;
+          event?: { type: string };
+        },
+    );
     expect(parsed[0].type).toBe('connected');
     expect(parsed[1]).toEqual({ type: 'pong', ts: 123456 });
     expect(parsed[2].type).toBe('event');
-    expect(parsed[2].event?.type).toBe('playback.updated');
+    expect(parsed[2].event?.type).toBe('item.updated');
 
     gateway.handleDisconnect(fakeSocket as never);
     gateway.onModuleDestroy();
   });
 
-  it('falls back to PostgreSQL ILIKE search with timestamped video transcript hits when Meilisearch is unavailable', async () => {
+  it('falls back to PostgreSQL ILIKE search across ideaNotes, checklist, and savedExcerpt when Meilisearch is unavailable', async () => {
     const dbMock = {
       select: jest
         .fn()
-        .mockReturnValueOnce(makeChain([])) // media_items ILIKE
         .mockReturnValueOnce(
           makeChain([
             {
@@ -147,19 +98,27 @@ describe('Playback Sync, Delta Sync, WebSocket Gateway & Search Fallback', () =>
               userId,
               sourceType: 'youtube',
               canonicalUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
-              title: 'KEDA Autoscaling Deep Dive',
+              domain: 'youtube.com',
+              title: 'Event-Driven Go Workers',
+              authorName: 'Systems Weekly',
               coverImageKey: 'covers/u1/keda.webp',
-              transcriptJson: [
-                {
-                  startSec: 872,
-                  endSec: 894,
-                  text: 'KEDA watches the RabbitMQ queue length and scales Go workers.',
-                },
+              coverBlurhash: 'L45#;oM{',
+              durationSeconds: 1842,
+              readTimeSeconds: null,
+              isIdea: true,
+              ideaStatus: 'building',
+              ideaPriority: 'high',
+              ideaNotes: 'Scale workers 1->20 with KEDA ScaledObject',
+              ideaChecklistJson: [
+                { id: 'c1', text: 'Configure RabbitMQ queue trigger', done: false },
               ],
+              savedExcerpt: 'Async media pipelines with RabbitMQ.',
             },
           ]),
-        ) // transcript scan
-        .mockReturnValueOnce(makeChain([])), // highlights ILIKE
+        )
+        .mockReturnValueOnce(
+          makeChain([{ itemId, name: 'keda' }]),
+        ),
     };
 
     const storageMock = {
@@ -174,9 +133,11 @@ describe('Playback Sync, Delta Sync, WebSocket Gateway & Search Fallback', () =>
       metrics,
     );
 
-    // Force Meilisearch client failure to test graceful fallback
+    // Force Meilisearch failure to exercise PostgreSQL ILIKE fallback
     (
-      searchService as unknown as { client: { index: () => { search: jest.Mock } } }
+      searchService as unknown as {
+        client: { index: () => { search: jest.Mock } };
+      }
     ).client = {
       index: () => ({
         search: jest.fn().mockRejectedValue(new Error('ECONNREFUSED')),
@@ -184,16 +145,17 @@ describe('Playback Sync, Delta Sync, WebSocket Gateway & Search Fallback', () =>
     };
 
     const result = await searchService.search(userId, {
-      q: 'RabbitMQ',
-      type: 'all',
+      q: 'KEDA',
+      section: 'ideas',
       limit: 10,
     });
 
     expect(result.engine).toBe('postgres_fallback');
-    expect(result.transcripts).toHaveLength(1);
-    expect(result.transcripts[0].itemId).toBe(itemId);
-    expect(result.transcripts[0].startSec).toBe(872);
-    expect(result.transcripts[0].endSec).toBe(894);
     expect(result.totalHits).toBe(1);
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0].id).toBe(itemId);
+    expect(result.items[0].isIdea).toBe(true);
+    expect(result.items[0].matchedField).toBe('idea_notes');
+    expect(result.items[0].tags).toEqual(['keda']);
   });
 });

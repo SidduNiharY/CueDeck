@@ -12,7 +12,7 @@
   </defs>
   <rect width="960" height="540" fill="url(#bg)"/>
   <rect width="960" height="540" fill="url(#glow)"/>
-  <text x="56" y="64" fill="#88A4AA" font-family="ui-monospace, monospace" font-size="13" letter-spacing="2">PGDAY EUROPE · INTERNALS</text>
+  <text x="56" y="114" fill="#88A4AA" font-family="ui-monospace, monospace" font-size="13" letter-spacing="2">PGDAY EUROPE · INTERNALS</text>
   <text x="56" y="178" fill="#F1F5F4" font-family="Georgia, serif" font-size="54" font-weight="500" letter-spacing="-1.4">Postgres MVCC</text>
   <text x="56" y="236" fill="#7DD3FC" font-family="Georgia, serif" font-size="50" font-style="italic" letter-spacing="-1">at 100k writes / sec</text>
   <text x="56" y="282" fill="#9BB3B8" font-family="system-ui, sans-serif" font-size="19">Heap tuples, xmin/xmax visibility maps &amp; autovacuum tuning</text>
