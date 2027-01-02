@@ -6,6 +6,8 @@ metadata:
     {{- include "cuedeck.labels" . | nindent 4 }}
 data:
   NODE_ENV: {{ .Values.config.nodeEnv | quote }}
+  API_PUBLIC_URL: {{ .Values.config.apiPublicUrl | quote }}
+  WEB_APP_URL: {{ .Values.config.webAppUrl | quote }}
   CORS_ORIGINS: {{ .Values.config.corsOrigins | quote }}
   NEXT_PUBLIC_API_URL: {{ .Values.config.nextPublicApiUrl | quote }}
   NEXT_PUBLIC_WS_URL: {{ .Values.config.nextPublicWsUrl | quote }}

@@ -6,12 +6,26 @@ CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 CREATE TABLE IF NOT EXISTS "users" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "email" text NOT NULL UNIQUE,
-  "password_hash" text NOT NULL,
+  "password_hash" text,
   "display_name" text NOT NULL,
   "avatar_url" text,
   "created_at" timestamptz DEFAULT now() NOT NULL,
   "updated_at" timestamptz DEFAULT now() NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS "oauth_accounts" (
+  "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+  "user_id" uuid NOT NULL REFERENCES "users"("id") ON DELETE CASCADE,
+  "provider" text NOT NULL CHECK ("provider" IN ('google', 'github')),
+  "provider_account_id" text NOT NULL,
+  "email" text,
+  "avatar_url" text,
+  "created_at" timestamptz DEFAULT now() NOT NULL,
+  "updated_at" timestamptz DEFAULT now() NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS "oauth_accounts_provider_account_uidx" ON "oauth_accounts" ("provider", "provider_account_id");
+CREATE INDEX IF NOT EXISTS "oauth_accounts_user_id_idx" ON "oauth_accounts" ("user_id");
 
 CREATE TABLE IF NOT EXISTS "devices" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,

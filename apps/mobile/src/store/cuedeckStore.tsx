@@ -7,7 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Platform, useColorScheme } from 'react-native';
+import { Linking, Platform, useColorScheme } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import {
@@ -25,11 +25,14 @@ import {
   detectSourceTypeFromUrl,
   UNDO_DELETE_WINDOW_MS,
   type CreateItemDto,
+  type DevicePlatform,
   type IdeaChecklistItem,
   type IdeaPriority,
   type IdeaStatus,
   type LiveEvent,
   type MediaItem as ApiMediaItem,
+  type OAuthProvider,
+  type OAuthProvidersStatus,
   type RestoreItemDto,
   type SourceType,
   type UpdateItemDto,
@@ -44,14 +47,28 @@ import type {
   SyncConnectionStatus,
 } from '../types/mobile';
 import { extractDomain } from '../utils/format';
+import {
+  buildMobileOAuthStartUrl,
+  MOBILE_OAUTH_CALLBACK_URI,
+} from '../utils/oauth';
 
 const STORAGE_KEYS = {
   ACCESS_TOKEN: 'cuedeck:mobile:v2:access_token',
   REFRESH_TOKEN: 'cuedeck:mobile:v2:refresh_token',
+  USER_PROFILE: 'cuedeck:mobile:v2:user_profile',
   THEME: 'cuedeck:mobile:v2:theme',
   ITEMS_CACHE: 'cuedeck:mobile:v2:items',
   PROJECTS_CACHE: 'cuedeck:mobile:v2:projects',
 } as const;
+
+export interface MobileUserProfile {
+  id: string;
+  email: string;
+  displayName: string;
+  avatarUrl?: string | null;
+  linkedProviders?: OAuthProvider[];
+  mode: 'live' | 'demo';
+}
 
 export interface CaptureItemInput {
   url: string;
@@ -89,6 +106,8 @@ export interface MobileItemUpdatePatch {
 export interface CueDeckStoreContextValue {
   items: MobileMediaItem[];
   projects: MobileProject[];
+  user: MobileUserProfile | null;
+  oauthProviders: OAuthProvidersStatus['providers'];
   themeMode: ThemeMode;
   palette: QuietStudioPalette;
   syncStatus: SyncConnectionStatus;
@@ -108,6 +127,16 @@ export interface CueDeckStoreContextValue {
   resetDemoData: () => Promise<void>;
   refreshLibrary: () => Promise<void>;
   flushOfflineQueue: () => Promise<number>;
+  startOAuthSignIn: (
+    provider: OAuthProvider,
+  ) => Promise<{ mode: 'live_redirect' | 'demo_signed_in' }>;
+  exchangeOAuthCode: (
+    code: string,
+    provider?: OAuthProvider | null,
+  ) => Promise<MobileUserProfile>;
+  signInDemoOAuth: (provider: OAuthProvider) => Promise<MobileUserProfile>;
+  signInWithEmail: (email: string, password: string) => Promise<MobileUserProfile>;
+  signOut: () => Promise<void>;
 }
 
 const CueDeckStoreContext = createContext<CueDeckStoreContextValue | null>(null);
@@ -123,6 +152,10 @@ function resolveRuntimeConfig(): { apiUrl: string | null; wsUrl: string | null }
     (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_WS_URL) ||
     null;
   return { apiUrl, wsUrl };
+}
+
+function getMobileDevicePlatform(): DevicePlatform {
+  return Platform.OS === 'android' ? 'android' : 'ios';
 }
 
 function mapApiMediaItem(item: ApiMediaItem): MobileMediaItem {
@@ -165,6 +198,10 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
   );
   const [items, setItems] = useState<MobileMediaItem[]>(DEMO_ITEMS);
   const [projects, setProjects] = useState<MobileProject[]>(DEMO_PROJECTS);
+  const [user, setUser] = useState<MobileUserProfile | null>(null);
+  const [oauthProviders, setOauthProviders] = useState<
+    OAuthProvidersStatus['providers']
+  >({ google: false, github: false });
   const [syncStatus, setSyncStatus] = useState<SyncConnectionStatus>('demo');
   const [pendingMutationCount, setPendingMutationCount] = useState(0);
   const [deletedToast, setDeletedToast] = useState<DeletedItemToast | null>(null);
@@ -173,6 +210,8 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
 
   const tokenRef = useRef<string | null>(null);
   const refreshTokenRef = useRef<string | null>(null);
+  const apiUrlRef = useRef<string | null>(null);
+  const wsUrlRef = useRef<string | null>(null);
   const apiClientRef = useRef<CueDeckApiClient | null>(null);
   const realtimeRef = useRef<CueDeckRealtimeClient | null>(null);
   const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -191,6 +230,18 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
 
   const persistProjectsCache = useCallback((next: MobileProject[]) => {
     void AsyncStorage.setItem(STORAGE_KEYS.PROJECTS_CACHE, JSON.stringify(next));
+  }, []);
+
+  const persistUserProfile = useCallback((profile: MobileUserProfile | null) => {
+    setUser(profile);
+    if (profile) {
+      void AsyncStorage.setItem(
+        STORAGE_KEYS.USER_PROFILE,
+        JSON.stringify(profile),
+      );
+    } else {
+      void AsyncStorage.removeItem(STORAGE_KEYS.USER_PROFILE);
+    }
   }, []);
 
   const executeQueuedMutation = useCallback(async (mutation: QueuedMutation) => {
@@ -224,7 +275,11 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
         break;
       }
       case 'collection.create': {
-        const p = mutation.payload as { name: string; color?: string; icon?: string };
+        const p = mutation.payload as {
+          name: string;
+          color?: string;
+          icon?: string;
+        };
         await client.collections.create({
           name: p.name,
           color: p.color,
@@ -286,6 +341,29 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const connectRealtimeIfReady = useCallback(() => {
+    const wsUrl = wsUrlRef.current;
+    if (!wsUrl || !tokenRef.current) return;
+    realtimeRef.current?.disconnect();
+    const rt = createCueDeckRealtimeClient({
+      wsUrl,
+      getAccessToken: () => tokenRef.current,
+    });
+    rt.onEvent(handleLiveEvent);
+    rt.onStateChange((state) => {
+      if (state === 'connected') {
+        setSyncStatus('live');
+        void flushOfflineQueue();
+      } else if (state === 'connecting' || state === 'reconnecting') {
+        setSyncStatus('syncing');
+      }
+    });
+    realtimeRef.current = rt;
+    void rt.connect().catch(() => {
+      setSyncStatus('demo');
+    });
+  }, [flushOfflineQueue, handleLiveEvent]);
+
   const refreshLibrary = useCallback(async () => {
     const client = apiClientRef.current;
     if (!client || !tokenRef.current) {
@@ -342,6 +420,7 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
           savedTheme,
           savedAccess,
           savedRefresh,
+          savedProfile,
           cachedItems,
           cachedProjects,
           queueSnap,
@@ -349,6 +428,7 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
           AsyncStorage.getItem(STORAGE_KEYS.THEME),
           AsyncStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN),
           AsyncStorage.getItem(STORAGE_KEYS.REFRESH_TOKEN),
+          AsyncStorage.getItem(STORAGE_KEYS.USER_PROFILE),
           AsyncStorage.getItem(STORAGE_KEYS.ITEMS_CACHE),
           AsyncStorage.getItem(STORAGE_KEYS.PROJECTS_CACHE),
           queue.hydrate(),
@@ -358,6 +438,13 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
 
         if (savedTheme === 'light' || savedTheme === 'dark') {
           setThemeMode(savedTheme);
+        }
+        if (savedProfile) {
+          try {
+            setUser(JSON.parse(savedProfile) as MobileUserProfile);
+          } catch {
+            // Ignore malformed profile
+          }
         }
         if (cachedItems) {
           try {
@@ -385,6 +472,9 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
         refreshTokenRef.current = savedRefresh;
 
         const { apiUrl, wsUrl } = resolveRuntimeConfig();
+        apiUrlRef.current = apiUrl;
+        wsUrlRef.current = wsUrl;
+
         if (apiUrl) {
           const client = createCueDeckClient({
             baseUrl: apiUrl,
@@ -404,27 +494,20 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
           });
           apiClientRef.current = client;
 
+          // Probe live OAuth provider availability quietly
+          void client.auth
+            .getOAuthProviders()
+            .then((res) => {
+              if (active && res?.providers) {
+                setOauthProviders(res.providers);
+              }
+            })
+            .catch(() => {
+              // Offline / demo mode
+            });
+
           if (savedAccess) {
-            if (wsUrl) {
-              const rt = createCueDeckRealtimeClient({
-                wsUrl,
-                getAccessToken: () => tokenRef.current,
-              });
-              rt.onEvent(handleLiveEvent);
-              rt.onStateChange((state) => {
-                if (!active) return;
-                if (state === 'connected') {
-                  setSyncStatus('live');
-                  void flushOfflineQueue();
-                } else if (state === 'connecting' || state === 'reconnecting') {
-                  setSyncStatus('syncing');
-                }
-              });
-              realtimeRef.current = rt;
-              void rt.connect().catch(() => {
-                if (active) setSyncStatus('demo');
-              });
-            }
+            connectRealtimeIfReady();
             await refreshLibrary();
           } else {
             setSyncStatus(queueSnap.pending.length > 0 ? 'offline' : 'demo');
@@ -447,7 +530,7 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
         clearTimeout(undoTimerRef.current);
       }
     };
-  }, [flushOfflineQueue, handleLiveEvent, refreshLibrary]);
+  }, [connectRealtimeIfReady, refreshLibrary]);
 
   const toggleTheme = useCallback(() => {
     setThemeMode((prev) => {
@@ -461,6 +544,185 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
     (id: string) => items.find((item) => item.id === id),
     [items],
   );
+
+  const signInDemoOAuth = useCallback(
+    async (provider: OAuthProvider): Promise<MobileUserProfile> => {
+      const demoProfile: MobileUserProfile =
+        provider === 'google'
+          ? {
+              id: 'demo_google_user',
+              email: 'sid.studio@gmail.com',
+              displayName: 'Sid (Google Demo)',
+              linkedProviders: ['google'],
+              mode: 'demo',
+            }
+          : {
+              id: 'demo_github_user',
+              email: 'sid@users.noreply.github.com',
+              displayName: 'Sid (GitHub Demo)',
+              linkedProviders: ['github'],
+              mode: 'demo',
+            };
+      persistUserProfile(demoProfile);
+      setSyncStatus('demo');
+      return demoProfile;
+    },
+    [persistUserProfile],
+  );
+
+  const startOAuthSignIn = useCallback(
+    async (
+      provider: OAuthProvider,
+    ): Promise<{ mode: 'live_redirect' | 'demo_signed_in' }> => {
+      const client = apiClientRef.current;
+      const apiUrl = apiUrlRef.current;
+      const platform = getMobileDevicePlatform();
+
+      let providerEnabled = oauthProviders[provider];
+      if (!providerEnabled && client) {
+        try {
+          const fresh = await client.auth.getOAuthProviders();
+          setOauthProviders(fresh.providers);
+          providerEnabled = fresh.providers[provider];
+        } catch {
+          providerEnabled = false;
+        }
+      }
+
+      if (providerEnabled && apiUrl) {
+        const startUrl = client
+          ? client.auth.getOAuthStartUrl(provider, {
+              redirectUri: MOBILE_OAUTH_CALLBACK_URI,
+              platform,
+            })
+          : buildMobileOAuthStartUrl(
+              apiUrl,
+              provider,
+              platform,
+              MOBILE_OAUTH_CALLBACK_URI,
+            );
+        await Linking.openURL(startUrl);
+        return { mode: 'live_redirect' };
+      }
+
+      // Graceful offline/demo OAuth sign-in when server OAuth keys aren't set yet
+      await signInDemoOAuth(provider);
+      return { mode: 'demo_signed_in' };
+    },
+    [oauthProviders, signInDemoOAuth],
+  );
+
+  const exchangeOAuthCode = useCallback(
+    async (
+      code: string,
+      provider?: OAuthProvider | null,
+    ): Promise<MobileUserProfile> => {
+      const client = apiClientRef.current;
+      if (!client) {
+        throw new Error('CueDeck API URL is not configured.');
+      }
+      const platform = getMobileDevicePlatform();
+      const res = await client.auth.exchangeOAuthCode({
+        code,
+        platform,
+        deviceName: platform === 'android' ? 'CueDeck Android' : 'CueDeck iOS',
+      });
+      tokenRef.current = res.tokens.accessToken;
+      refreshTokenRef.current = res.tokens.refreshToken;
+      await Promise.all([
+        AsyncStorage.setItem(STORAGE_KEYS.ACCESS_TOKEN, res.tokens.accessToken),
+        AsyncStorage.setItem(
+          STORAGE_KEYS.REFRESH_TOKEN,
+          res.tokens.refreshToken,
+        ),
+      ]);
+
+      const profile: MobileUserProfile = {
+        id: res.user.id,
+        email: res.user.email,
+        displayName: res.user.displayName,
+        avatarUrl: res.user.avatarUrl,
+        linkedProviders:
+          res.user.linkedProviders ?? (provider ? [provider] : undefined),
+        mode: 'live',
+      };
+      persistUserProfile(profile);
+      connectRealtimeIfReady();
+      await refreshLibrary();
+      return profile;
+    },
+    [connectRealtimeIfReady, persistUserProfile, refreshLibrary],
+  );
+
+  const signInWithEmail = useCallback(
+    async (email: string, password: string): Promise<MobileUserProfile> => {
+      const client = apiClientRef.current;
+      const platform = getMobileDevicePlatform();
+      if (client) {
+        const res = await client.auth.login({
+          email: email.trim(),
+          password,
+          platform,
+          deviceName: platform === 'android' ? 'CueDeck Android' : 'CueDeck iOS',
+        });
+        tokenRef.current = res.tokens.accessToken;
+        refreshTokenRef.current = res.tokens.refreshToken;
+        await Promise.all([
+          AsyncStorage.setItem(
+            STORAGE_KEYS.ACCESS_TOKEN,
+            res.tokens.accessToken,
+          ),
+          AsyncStorage.setItem(
+            STORAGE_KEYS.REFRESH_TOKEN,
+            res.tokens.refreshToken,
+          ),
+        ]);
+        const profile: MobileUserProfile = {
+          id: res.user.id,
+          email: res.user.email,
+          displayName: res.user.displayName,
+          avatarUrl: res.user.avatarUrl,
+          linkedProviders: res.user.linkedProviders,
+          mode: 'live',
+        };
+        persistUserProfile(profile);
+        connectRealtimeIfReady();
+        await refreshLibrary();
+        return profile;
+      }
+
+      const fallback: MobileUserProfile = {
+        id: 'demo_email_user',
+        email: email.trim(),
+        displayName: email.trim().split('@')[0] || 'Studio User',
+        mode: 'demo',
+      };
+      persistUserProfile(fallback);
+      return fallback;
+    },
+    [connectRealtimeIfReady, persistUserProfile, refreshLibrary],
+  );
+
+  const signOut = useCallback(async () => {
+    const client = apiClientRef.current;
+    const rt = refreshTokenRef.current;
+    if (client && tokenRef.current) {
+      try {
+        await client.auth.logout(rt ?? undefined);
+      } catch {
+        // Ignore network errors on logout
+      }
+    }
+    tokenRef.current = null;
+    refreshTokenRef.current = null;
+    realtimeRef.current?.disconnect();
+    await Promise.all([
+      AsyncStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN),
+      AsyncStorage.removeItem(STORAGE_KEYS.REFRESH_TOKEN),
+    ]);
+    persistUserProfile(null);
+    setSyncStatus('demo');
+  }, [persistUserProfile]);
 
   const captureItem = useCallback(
     async (input: CaptureItemInput): Promise<CaptureItemResult> => {
@@ -492,7 +754,7 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
         ingestStatus: apiClientRef.current && tokenRef.current ? 'pending' : 'ready',
         collectionIds: input.collectionIds ?? [],
         tags: input.tags ?? [],
-        savedFrom: Platform.OS === 'android' ? 'android' : 'ios',
+        savedFrom: getMobileDevicePlatform(),
         createdAt: nowIso,
         updatedAt: nowIso,
       };
@@ -738,7 +1000,11 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
       await mutationQueueRef.current!.enqueue({
         kind: 'collection.create',
         entityId: created.id,
-        payload: { name: created.name, color: created.color, icon: created.icon },
+        payload: {
+          name: created.name,
+          color: created.color,
+          icon: created.icon,
+        },
       });
       return created;
     },
@@ -765,6 +1031,8 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
     () => ({
       items,
       projects,
+      user,
+      oauthProviders,
       themeMode,
       palette,
       syncStatus,
@@ -784,10 +1052,17 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
       resetDemoData,
       refreshLibrary,
       flushOfflineQueue,
+      startOAuthSignIn,
+      exchangeOAuthCode,
+      signInDemoOAuth,
+      signInWithEmail,
+      signOut,
     }),
     [
       items,
       projects,
+      user,
+      oauthProviders,
       themeMode,
       palette,
       syncStatus,
@@ -807,6 +1082,11 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
       resetDemoData,
       refreshLibrary,
       flushOfflineQueue,
+      startOAuthSignIn,
+      exchangeOAuthCode,
+      signInDemoOAuth,
+      signInWithEmail,
+      signOut,
     ],
   );
 

@@ -1,14 +1,34 @@
 import { z } from 'zod';
-import { DEVICE_PLATFORMS } from './constants.js';
+import { DEVICE_PLATFORMS, OAUTH_PROVIDERS } from './constants.js';
 
 export const DevicePlatformSchema = z.enum(DEVICE_PLATFORMS);
 export type DevicePlatform = z.infer<typeof DevicePlatformSchema>;
+
+export const OAuthProviderSchema = z.enum(OAUTH_PROVIDERS);
+export type OAuthProvider = z.infer<typeof OAuthProviderSchema>;
+
+export const OAuthProvidersStatusSchema = z.object({
+  providers: z.object({
+    google: z.boolean(),
+    github: z.boolean(),
+  }),
+});
+export type OAuthProvidersStatus = z.infer<typeof OAuthProvidersStatusSchema>;
+
+export const OAuthExchangeDtoSchema = z.object({
+  code: z.string().min(1),
+  platform: DevicePlatformSchema.optional(),
+  deviceName: z.string().min(1).max(120).optional(),
+});
+export type OAuthExchangeDto = z.infer<typeof OAuthExchangeDtoSchema>;
 
 export const UserSchema = z.object({
   id: z.string().uuid(),
   email: z.string().email(),
   displayName: z.string().min(1).max(120),
   avatarUrl: z.string().url().nullable().optional(),
+  linkedProviders: z.array(OAuthProviderSchema).optional(),
+  hasPassword: z.boolean().optional(),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
 });

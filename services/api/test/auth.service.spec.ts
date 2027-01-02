@@ -120,8 +120,10 @@ describe('AuthService', () => {
     ).rejects.toThrow(ConflictException);
   });
 
-  it('logs in valid user and rejects wrong password', async () => {
-    dbMock.select.mockReturnValueOnce(makeChain([mockUser]));
+  it('logs in valid user, rejects wrong password, and rejects OAuth-only user with null passwordHash', async () => {
+    dbMock.select
+      .mockReturnValueOnce(makeChain([mockUser]))
+      .mockReturnValueOnce(makeChain([{ provider: 'google' }]));
     dbMock.insert.mockReturnValueOnce(makeChain([mockDevice]));
 
     const ok = await service.login({
@@ -130,6 +132,8 @@ describe('AuthService', () => {
       platform: 'ios',
     });
     expect(ok.tokens.accessToken).toBeTruthy();
+    expect(ok.user.hasPassword).toBe(true);
+    expect(ok.user.linkedProviders).toEqual(['google']);
 
     dbMock.select.mockReturnValueOnce(makeChain([mockUser]));
     await expect(
@@ -139,6 +143,30 @@ describe('AuthService', () => {
         platform: 'ios',
       }),
     ).rejects.toThrow(UnauthorizedException);
+
+    // OAuth-only user with passwordHash = null must fail cleanly with 401
+    dbMock.select.mockReturnValueOnce(
+      makeChain([{ ...mockUser, passwordHash: null }]),
+    );
+    await expect(
+      service.login({
+        email: 'alex@cuedeck.dev',
+        password: 'any-password',
+        platform: 'web',
+      }),
+    ).rejects.toThrow(UnauthorizedException);
+  });
+
+  it('returns linkedProviders and hasPassword from getMe', async () => {
+    dbMock.select
+      .mockReturnValueOnce(makeChain([{ ...mockUser, passwordHash: null }]))
+      .mockReturnValueOnce(
+        makeChain([{ provider: 'google' }, { provider: 'github' }]),
+      );
+
+    const me = await service.getMe(mockUser.id);
+    expect(me.hasPassword).toBe(false);
+    expect(me.linkedProviders).toEqual(['google', 'github']);
   });
 
   it('rotates refresh token and issues new AuthTokens on valid refresh', async () => {

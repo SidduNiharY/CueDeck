@@ -39,6 +39,7 @@
 - **`idea_priority` / `IdeaPriority`**: `'low' | 'medium' | 'high'`
 - **`ingest_status` / `IngestStatus`**: `'pending' | 'ready' | 'partial' | 'failed'`
 - **`platform` / `DevicePlatform`**: `'ios' | 'android' | 'macos' | 'windows' | 'web' | 'extension'`
+- **`provider` / `OAuthProvider`**: `'google' | 'github'`
 - **`timeBudget` / `TimeBudgetFilter`** (for `videos` and `blogs` sections):
   - `'quick'`: effective duration `<= 180` seconds (`< 3m`)
   - `'break'`: effective duration `181..900` seconds (`Break 5–10m`)
@@ -59,10 +60,14 @@ JSON bodies use `camelCase`; all timestamps are ISO-8601 UTC strings.
 | `POST` | `/api/v1/auth/login` | `LoginDto` | `200 AuthResponse` (`{ user, device, tokens }`) |
 | `POST` | `/api/v1/auth/refresh` | `RefreshTokenDto` | `200 AuthTokens` |
 | `POST` | `/api/v1/auth/logout` | `{ refreshToken?: string }` | `204 No Content` |
-| `GET` | `/api/v1/auth/me` | — | `200 User` |
+| `GET` | `/api/v1/auth/me` | — | `200 User` (includes `linkedProviders?: OAuthProvider[]`, `hasPassword?: boolean`) |
 | `GET` | `/api/v1/auth/devices` | — | `200 Device[]` |
 | `POST` | `/api/v1/auth/devices/token` | `CreateDeviceTokenDto` | `201 DeviceTokenResponse` |
 | `DELETE` | `/api/v1/auth/devices/:deviceId` | — | `204 No Content` |
+| `GET` | `/api/v1/auth/oauth/providers` | — | `200 OAuthProvidersStatus` (`{ providers: { google: boolean, github: boolean } }`) |
+| `GET` | `/api/v1/auth/oauth/:provider` | Query: `redirectUri?`, `platform?` (`provider` = `google` \| `github`) | `302 Redirect` to Google/GitHub authorize URL with CSRF `state` (10m TTL); blocks open redirects via allowlist |
+| `GET` | `/api/v1/auth/oauth/:provider/callback` | Query: `code`, `state`, `error?` | `302 Redirect` to `${redirectUri}?oauth_code=<one-time-60s-code>&provider=<provider>` (JWTs never appear in URL params) |
+| `POST` | `/api/v1/auth/oauth/exchange` | `OAuthExchangeDto` (`{ code, platform?, deviceName? }`) | `200 AuthResponse` (consumes one-time `oauth_code`, links/creates device session) |
 
 ### 3.2 Media Items, Sections & Ideas
 | Method | Path | Request Body / Query | Response (`2xx`) |
@@ -180,7 +185,9 @@ When enrichment finishes, the Go worker MUST:
 Shared between **NestJS (Drizzle ORM)** and **Go Worker (`pgx/v5`)**.
 
 - **`users`**:
-  `id uuid PK`, `email text UNIQUE NOT NULL`, `password_hash text NOT NULL`, `display_name text NOT NULL`, `avatar_url text`, `created_at timestamptz NOT NULL DEFAULT now()`, `updated_at timestamptz NOT NULL DEFAULT now()`
+  `id uuid PK`, `email text UNIQUE NOT NULL`, `password_hash text` *(nullable for OAuth-only accounts)*, `display_name text NOT NULL`, `avatar_url text`, `created_at timestamptz NOT NULL DEFAULT now()`, `updated_at timestamptz NOT NULL DEFAULT now()`
+- **`oauth_accounts`**:
+  `id uuid PK`, `user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE`, `provider text NOT NULL` (`'google' | 'github'`), `provider_account_id text NOT NULL`, `email text`, `avatar_url text`, `created_at timestamptz NOT NULL DEFAULT now()`, `updated_at timestamptz NOT NULL DEFAULT now()` — `UNIQUE (provider, provider_account_id)`
 - **`devices`**:
   `id uuid PK`, `user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE`, `name text NOT NULL`, `platform text NOT NULL`, `refresh_token_hash text`, `last_seen_at timestamptz NOT NULL DEFAULT now()`, `created_at timestamptz NOT NULL DEFAULT now()`
 - **`media_items`**:

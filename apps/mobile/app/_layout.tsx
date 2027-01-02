@@ -41,6 +41,19 @@ function RootNavigator() {
           }}
         />
         <Stack.Screen
+          name="auth"
+          options={{
+            presentation: 'modal',
+            headerShown: false,
+          }}
+        />
+        <Stack.Screen
+          name="auth/callback"
+          options={{
+            headerShown: false,
+          }}
+        />
+        <Stack.Screen
           name="item/[id]"
           options={{
             presentation: 'modal',

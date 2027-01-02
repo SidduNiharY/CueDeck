@@ -158,6 +158,38 @@ npm test           # Run unit tests
 
 ---
 
+## Google & GitHub OAuth 2.0 Setup
+
+CueDeck supports email/password auth, Demo Studio mode, and optional **Google & GitHub OAuth 2.0** (one-time `oauth_code` exchange with CSRF state protection; JWTs never appear in callback URLs).
+
+1. Set `API_PUBLIC_URL` (e.g. `http://localhost:4000`) and `WEB_APP_URL` (e.g. `http://localhost:3000`) in `.env`.
+2. Register OAuth apps and configure these exact Authorized Redirect / Callback URLs:
+   - **Google Cloud Console (OAuth 2.0 Web Client):**
+     - Callback URL: `${API_PUBLIC_URL}/api/v1/auth/oauth/google/callback` (dev: `http://localhost:4000/api/v1/auth/oauth/google/callback`)
+     - Env vars: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`
+   - **GitHub Developer Settings (OAuth App):**
+     - Callback URL: `${API_PUBLIC_URL}/api/v1/auth/oauth/github/callback` (dev: `http://localhost:4000/api/v1/auth/oauth/github/callback`)
+     - Env vars: `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`
+3. Restart `services/api`. `GET /api/v1/auth/oauth/providers` automatically advertises enabled providers to Web (`/auth`, `/auth/callback`) and Mobile (`cuedeck://auth/callback`).
+
+---
+
+## 1-Click Mobile Sharing Without App Store Installs (PWA + iOS Shortcut)
+
+### Android Chrome — PWA Web Share Target (`/share`)
+`apps/web` ships a valid `public/manifest.webmanifest` (`share_target` pointing to `/share`) and Service Worker (`public/sw.js`):
+1. Open your deployed (HTTPS) CueDeck Web URL in **Chrome on Android**.
+2. Tap **⋮ → Add to Home screen → Install**.
+3. From YouTube, LinkedIn, X, or any browser, tap **Share → CueDeck** — `/share` automatically extracts the URL, saves it into the matching dedicated section (`Videos`, `Blogs`, `LinkedIn`, `X`, `Other`) in 1 tap, and lets you optionally promote it to **Ideas to Build** or **Undo**.
+
+### iPhone / iPad — 1-Tap Apple Shortcut
+1. Open the **Shortcuts** app on iOS and tap **+** to create a new Shortcut named **Save to CueDeck**.
+2. Tap the **ⓘ (Details)** icon and enable **Show in Share Sheet** (accepts *URLs* and *Text*).
+3. Add action **URL**: `https://<your-cuedeck-web-domain>/share?url=[Shortcut Input]` followed by **Open URLs** (or use **Get Contents of URL** `POST https://<your-api-domain>/api/v1/items` with header `Authorization: Bearer <Device Token>` and JSON body `{"url": "[Shortcut Input]"}` for silent background capture).
+4. Tap **Share → Save to CueDeck** from YouTube, LinkedIn, X, or Safari.
+
+---
+
 ## Burst Load Test & Pipeline Telemetry
 
 Fire **200 concurrent multi-platform saves** (Videos, Blogs, LinkedIn, X, Other + Idea flags) against `http://localhost:4000/api/v1/items`, measure `p50`/`p95`/`p99` API save latency against the `<150ms` SLO, and poll RabbitMQ & Prometheus ingestion metrics:

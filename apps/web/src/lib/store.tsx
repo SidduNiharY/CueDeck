@@ -9,7 +9,13 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { apiFetch, connectLiveSocket, probeApiHealth, setStoredToken } from "./api";
+import {
+  apiFetch,
+  connectLiveSocket,
+  exchangeOAuthCode,
+  probeApiHealth,
+  setStoredToken,
+} from "./api";
 import { DEMO_ITEMS, DEMO_PROJECTS, DEMO_USER } from "./demo-data";
 import type {
   Collection,
@@ -18,6 +24,7 @@ import type {
   IdeaPriority,
   IdeaStatus,
   MediaItem,
+  OAuthProvider,
   SearchHit,
   SourceType,
   SyncConnectionState,
@@ -49,6 +56,8 @@ interface CueDeckContextValue {
   preferDemoMode: boolean;
   toggleDemoMode: () => void;
   signInDemo: () => void;
+  signInDemoOAuth: (provider: OAuthProvider) => void;
+  completeOAuthLogin: (code: string) => Promise<void>;
   signInWithApi: (
     email: string,
     password: string,
@@ -214,6 +223,16 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
     }
   }, [hydrated, items, collections, viewMode]);
 
+  // Register minimal Service Worker quietly for PWA install & Web Share Target
+  useEffect(() => {
+    if (typeof window === "undefined" || !("serviceWorker" in navigator)) {
+      return;
+    }
+    navigator.serviceWorker.register("/sw.js").catch(() => {
+      // ignore in restricted/sandbox environments
+    });
+  }, []);
+
   // Quietly probe live backend; fall back gracefully to local Demo Studio
   useEffect(() => {
     if (!hydrated || preferDemoMode) {
@@ -312,6 +331,47 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
     setAuthOpen(false);
     pushToast("Signed in to Demo Studio");
   }, [pushToast]);
+
+  const signInDemoOAuth = useCallback(
+    (provider: OAuthProvider) => {
+      const label = provider === "google" ? "Google" : "GitHub";
+      setUser({
+        id: `user_demo_${provider}`,
+        email: provider === "google" ? "sid@gmail.com" : "sid@github.local",
+        displayName: provider === "google" ? "Sid (Google)" : "Sid (GitHub)",
+        linkedProviders: [provider],
+        hasPassword: false,
+        mode: "demo",
+      });
+      setPreferDemoMode(true);
+      setConnectionState("demo");
+      setAuthOpen(false);
+      pushToast(`Signed in with ${label} (Demo Studio)`, { tone: "accent" });
+    },
+    [pushToast]
+  );
+
+  const completeOAuthLogin = useCallback(
+    async (code: string) => {
+      const data = await exchangeOAuthCode(code);
+      const token = data.tokens?.accessToken ?? data.accessToken;
+      if (token) setStoredToken(token);
+      setUser({
+        id: data.user.id,
+        email: data.user.email,
+        displayName: data.user.displayName,
+        avatarUrl: data.user.avatarUrl,
+        linkedProviders: data.user.linkedProviders,
+        hasPassword: data.user.hasPassword,
+        mode: "live",
+      });
+      setPreferDemoMode(false);
+      setConnectionState("live");
+      setAuthOpen(false);
+      pushToast(`Signed in as ${data.user.displayName}`, { tone: "accent" });
+    },
+    [pushToast]
+  );
 
   const signInWithApi = useCallback(
     async (
@@ -663,6 +723,8 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
       preferDemoMode,
       toggleDemoMode,
       signInDemo,
+      signInDemoOAuth,
+      completeOAuthLogin,
       signInWithApi,
       items,
       collections,
@@ -715,6 +777,8 @@ export function CueDeckProvider({ children }: { children: React.ReactNode }) {
       preferDemoMode,
       toggleDemoMode,
       signInDemo,
+      signInDemoOAuth,
+      completeOAuthLogin,
       signInWithApi,
       items,
       collections,

@@ -150,8 +150,10 @@ Exposed via CSS custom properties (`:root` / `[data-theme="dark"]`) in `apps/web
 
 ---
 
-## 7. Persistence & Cross-Platform Parity
+## 7. Persistence, OAuth 2.0, PWA Share Target & Cross-Platform Parity
 
 - Browser state persists to `localStorage` under **`cuedeck_v2_state`** (items, edits, Idea metadata, checklists, projects, deletes) with a 1-click **Reset Demo** action in the sidebar footer.
+- **Auth (`AuthModal.tsx`, `/auth`, `/auth/callback`):** Quiet Studio **"Continue with Google"** and **"Continue with GitHub"** buttons sit above the email divider, probing `GET /api/v1/auth/oauth/providers`. When configured, clicking starts the API OAuth 2.0 flow and exchanges the one-time `oauth_code` at `/auth/callback`. When local/unconfigured, both fall back seamlessly to Demo Studio with a subtle configuration hint (`GOOGLE_CLIENT_ID` / `GITHUB_CLIENT_ID`).
+- **PWA 1-Tap Web Share Target (`public/manifest.webmanifest`, `public/sw.js`, `/share`):** Installable standalone PWA manifest with `share_target` pointing to `GET /share` (`title`, `text`, `url`) plus `192×192` and `512×512` PNG icons. Sharing from YouTube, LinkedIn, X, or a mobile browser extracts the first `http(s)` URL, auto-saves immediately into the matching section (`Videos` / `Blogs` / `LinkedIn` / `X` / `Other`), and presents a calm confirmation card with 1-tap **Promote to Idea to Build**, **Undo**, and **Open in CueDeck**.
 - Auto-probes NestJS API (`NEXT_PUBLIC_API_URL=http://localhost:4000/api/v1`) and WebSocket (`ws://localhost:4000/ws`) cleanly without blocking offline Demo Studio.
 - Static export (`STATIC_EXPORT=true next build` → `apps/web/out/`) powers **Tauri v2 Desktop** seamlessly.

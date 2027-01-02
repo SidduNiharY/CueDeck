@@ -6,12 +6,18 @@ import { loadConfig } from '../config/env';
 async function runMigrations(): Promise<void> {
   const config = loadConfig();
   const pool = new Pool({ connectionString: config.databaseUrl });
-  const sqlPath = path.resolve(__dirname, '../../drizzle/0000_init.sql');
-  const sql = fs.readFileSync(sqlPath, 'utf8');
+  const drizzleDir = path.resolve(__dirname, '../../drizzle');
+  const sqlFiles = fs
+    .readdirSync(drizzleDir)
+    .filter((f) => f.endsWith('.sql'))
+    .sort();
 
   try {
-    await pool.query(sql);
-    console.log('[db:migrate] Successfully applied 0000_init.sql');
+    for (const file of sqlFiles) {
+      const sql = fs.readFileSync(path.join(drizzleDir, file), 'utf8');
+      await pool.query(sql);
+      console.log(`[db:migrate] Successfully applied ${file}`);
+    }
   } finally {
     await pool.end();
   }

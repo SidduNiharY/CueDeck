@@ -14,12 +14,22 @@ export const CUEDECK_PORTS = {
   LOKI: 3100,
 } as const;
 
+export const OAUTH_PROVIDERS = ['google', 'github'] as const;
+
 export const API_PATHS = {
   REST_PREFIX: '/api/v1',
   WS_PATH: '/ws',
   HEALTHZ: '/healthz',
   READYZ: '/readyz',
   METRICS: '/metrics',
+  AUTH: {
+    oauthProviders: '/auth/oauth/providers',
+    oauthStart: (provider: (typeof OAUTH_PROVIDERS)[number]): string =>
+      `/auth/oauth/${provider}`,
+    oauthCallback: (provider: (typeof OAUTH_PROVIDERS)[number]): string =>
+      `/auth/oauth/${provider}/callback`,
+    oauthExchange: '/auth/oauth/exchange',
+  },
 } as const;
 
 export const RABBITMQ_TOPOLOGY = {

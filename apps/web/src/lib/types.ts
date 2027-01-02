@@ -93,10 +93,22 @@ export interface UpdateItemPatch {
   tags?: string[];
 }
 
+export type OAuthProvider = "google" | "github";
+
+export interface OAuthProvidersStatus {
+  providers: {
+    google: boolean;
+    github: boolean;
+  };
+}
+
 export interface UserProfile {
   id: string;
   email: string;
   displayName: string;
+  avatarUrl?: string | null;
+  linkedProviders?: OAuthProvider[];
+  hasPassword?: boolean;
   mode: "demo" | "live";
 }
 

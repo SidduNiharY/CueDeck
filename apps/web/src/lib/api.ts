@@ -1,3 +1,5 @@
+import type { OAuthProvider, OAuthProvidersStatus } from "./types";
+
 const API_BASE =
   process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api/v1";
 const WS_URL = process.env.NEXT_PUBLIC_WS_URL ?? "ws://localhost:4000/ws";
@@ -36,6 +38,60 @@ export async function probeApiHealth(timeoutMs = 900): Promise<boolean> {
   } finally {
     clearTimeout(timer);
   }
+}
+
+export async function probeOAuthProviders(
+  timeoutMs = 1200
+): Promise<OAuthProvidersStatus["providers"]> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${API_BASE}/auth/oauth/providers`, {
+      method: "GET",
+      signal: controller.signal,
+    });
+    if (!res.ok) return { google: false, github: false };
+    const data = (await res.json()) as Partial<OAuthProvidersStatus>;
+    return {
+      google: Boolean(data.providers?.google),
+      github: Boolean(data.providers?.github),
+    };
+  } catch {
+    return { google: false, github: false };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function getOAuthStartUrl(
+  provider: OAuthProvider,
+  redirectUri: string,
+  platform = "web"
+): string {
+  const params = new URLSearchParams({ redirectUri, platform });
+  return `${API_BASE}/auth/oauth/${provider}?${params.toString()}`;
+}
+
+export async function exchangeOAuthCode(code: string): Promise<{
+  accessToken?: string;
+  tokens?: { accessToken: string; refreshToken?: string };
+  user: {
+    id: string;
+    email: string;
+    displayName: string;
+    avatarUrl?: string | null;
+    linkedProviders?: OAuthProvider[];
+    hasPassword?: boolean;
+  };
+}> {
+  return apiFetch("/auth/oauth/exchange", {
+    method: "POST",
+    body: JSON.stringify({
+      code,
+      platform: "web",
+      deviceName: "CueDeck Web",
+    }),
+  });
 }
 
 export async function apiFetch<T>(

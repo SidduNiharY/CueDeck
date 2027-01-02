@@ -71,6 +71,8 @@ web:
 
 config:
   nodeEnv: production
+  apiPublicUrl: "https://cuedeck.example.com"
+  webAppUrl: "https://cuedeck.example.com"
   corsOrigins: "https://cuedeck.example.com,tauri://localhost"
   nextPublicApiUrl: "https://cuedeck.example.com/api/v1"
   nextPublicWsUrl: "wss://cuedeck.example.com/ws"
@@ -94,6 +96,10 @@ secrets:
   minioSecretKey: "cuedeck_dev_password"
   jwtSecret: "change-me-in-production-jwt-secret"
   jwtRefreshSecret: "change-me-in-production-refresh-secret"
+  googleClientId: ""
+  googleClientSecret: ""
+  githubClientId: ""
+  githubClientSecret: ""
   youtubeApiKey: ""
 
 ingress:

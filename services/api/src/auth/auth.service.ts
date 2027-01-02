@@ -10,7 +10,14 @@ import { createHash, randomBytes } from 'crypto';
 import { and, desc, eq } from 'drizzle-orm';
 import { loadConfig } from '../config/env';
 import { DatabaseService } from '../database/database.service';
-import { DeviceRow, devices, UserRow, users } from '../database/schema';
+import {
+  DeviceRow,
+  devices,
+  oauthAccounts,
+  OAuthProvider,
+  UserRow,
+  users,
+} from '../database/schema';
 import {
   CreateDeviceTokenDto,
   LoginDto,
@@ -23,6 +30,8 @@ export interface AuthUserView {
   email: string;
   displayName: string;
   avatarUrl: string | null;
+  linkedProviders: OAuthProvider[];
+  hasPassword: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -39,6 +48,7 @@ export interface DeviceView {
 export interface AuthResponseView {
   user: AuthUserView;
   device: DeviceView;
+  deviceId: string;
   tokens: {
     accessToken: string;
     refreshToken: string;
@@ -82,6 +92,7 @@ export class AuthService {
       user,
       dto.deviceName || `${dto.platform} client`,
       dto.platform,
+      [],
     );
   }
 
@@ -93,7 +104,8 @@ export class AuthService {
       .where(eq(users.email, email))
       .limit(1);
 
-    if (!user) {
+    // Reject cleanly when user does not exist or is an OAuth-only user (password_hash IS NULL)
+    if (!user || !user.passwordHash) {
       throw new UnauthorizedException('Invalid email or password');
     }
 
@@ -102,10 +114,13 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email or password');
     }
 
+    const linkedProviders = await this.getLinkedProviders(user.id);
+
     return this.issueSessionForUser(
       user,
       dto.deviceName || `${dto.platform} client`,
       dto.platform,
+      linkedProviders,
     );
   }
 
@@ -183,7 +198,8 @@ export class AuthService {
       throw new NotFoundException('User not found');
     }
 
-    return this.serializeUser(user);
+    const linkedProviders = await this.getLinkedProviders(user.id);
+    return this.serializeUser(user, linkedProviders);
   }
 
   async listDevices(userId: string): Promise<DeviceView[]> {
@@ -266,10 +282,20 @@ export class AuthService {
     };
   }
 
-  private async issueSessionForUser(
+  async getLinkedProviders(userId: string): Promise<OAuthProvider[]> {
+    const rows = await this.database.db
+      .select({ provider: oauthAccounts.provider })
+      .from(oauthAccounts)
+      .where(eq(oauthAccounts.userId, userId));
+
+    return Array.from(new Set(rows.map((r) => r.provider)));
+  }
+
+  async issueSessionForUser(
     user: UserRow,
     deviceName: string,
     platform: DeviceRow['platform'],
+    linkedProviders?: OAuthProvider[],
   ): Promise<AuthResponseView> {
     const refreshToken = this.generateOpaqueToken();
     const refreshTokenHash = this.hashToken(refreshToken);
@@ -285,10 +311,13 @@ export class AuthService {
       .returning();
 
     const accessToken = await this.signAccessToken(user, device.id);
+    const providers =
+      linkedProviders ?? (await this.getLinkedProviders(user.id));
 
     return {
-      user: this.serializeUser(user),
+      user: this.serializeUser(user, providers),
       device: this.serializeDevice(device),
+      deviceId: device.id,
       tokens: {
         accessToken,
         refreshToken,
@@ -337,12 +366,17 @@ export class AuthService {
     return val;
   }
 
-  private serializeUser(user: UserRow): AuthUserView {
+  private serializeUser(
+    user: UserRow,
+    linkedProviders: OAuthProvider[],
+  ): AuthUserView {
     return {
       id: user.id,
       email: user.email,
       displayName: user.displayName,
       avatarUrl: user.avatarUrl ?? null,
+      linkedProviders,
+      hasPassword: Boolean(user.passwordHash),
       createdAt: user.createdAt.toISOString(),
       updatedAt: user.updatedAt.toISOString(),
     };

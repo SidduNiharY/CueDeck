@@ -4,6 +4,7 @@ import type {
   CreateTagDto,
   IdeaExportQuery,
   ItemFilterQuery,
+  OAuthExchangeDto,
   RestoreItemDto,
   SearchQuery,
   UpdateItemDto,
@@ -20,6 +21,7 @@ export const cuedeckQueryKeys = {
     all: ['cuedeck', 'auth'] as const,
     me: () => ['cuedeck', 'auth', 'me'] as const,
     devices: () => ['cuedeck', 'auth', 'devices'] as const,
+    oauthProviders: () => ['cuedeck', 'auth', 'oauth', 'providers'] as const,
   },
 
   items: {
@@ -81,6 +83,12 @@ export function createCueDeckQueryOptions(client: CueDeckApiClient) {
           client.auth.listDevices({ signal }),
         staleTime: 60_000,
       }),
+      oauthProviders: () => ({
+        queryKey: cuedeckQueryKeys.auth.oauthProviders(),
+        queryFn: ({ signal }: QueryFunctionContextLike) =>
+          client.auth.getOAuthProviders({ signal }),
+        staleTime: 5 * 60_000,
+      }),
       itemsList: (filters?: Partial<ItemFilterQuery>) => ({
         queryKey: cuedeckQueryKeys.items.list(filters),
         queryFn: ({ signal }: QueryFunctionContextLike) =>
@@ -121,6 +129,10 @@ export function createCueDeckQueryOptions(client: CueDeckApiClient) {
     },
 
     mutations: {
+      exchangeOAuthCode: () => ({
+        mutationFn: (dto: OAuthExchangeDto) =>
+          client.auth.exchangeOAuthCode(dto),
+      }),
       createItem: () => ({
         mutationFn: (dto: CreateItemDto) => client.items.create(dto),
       }),

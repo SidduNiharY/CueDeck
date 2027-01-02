@@ -130,6 +130,24 @@ export default function SectionsDeckScreen() {
             onPress={() => void refreshLibrary()}
           />
           <Pressable
+            onPress={() => router.push('/auth')}
+            accessibilityRole="button"
+            accessibilityLabel="Account and Sign In"
+            style={[
+              styles.iconButton,
+              {
+                backgroundColor: palette.bg.surface,
+                borderColor: palette.border.hairline,
+              },
+            ]}
+          >
+            <Ionicons
+              name="person-circle-outline"
+              size={18}
+              color={palette.ink.secondary}
+            />
+          </Pressable>
+          <Pressable
             onPress={() => router.push('/share')}
             accessibilityRole="button"
             accessibilityLabel="Open Share Sheet Capture"

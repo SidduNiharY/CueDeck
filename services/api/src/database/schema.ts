@@ -43,6 +43,8 @@ export type IdeaPriority = 'low' | 'medium' | 'high';
 
 export type IngestStatus = 'pending' | 'ready' | 'partial' | 'failed';
 
+export type OAuthProvider = 'google' | 'github';
+
 export interface IdeaChecklistItem {
   id: string;
   text: string;
@@ -52,7 +54,7 @@ export interface IdeaChecklistItem {
 export const users = pgTable('users', {
   id: uuid('id').defaultRandom().primaryKey(),
   email: text('email').notNull().unique(),
-  passwordHash: text('password_hash').notNull(),
+  passwordHash: text('password_hash'),
   displayName: text('display_name').notNull(),
   avatarUrl: text('avatar_url'),
   createdAt: timestamp('created_at', { withTimezone: true })
@@ -62,6 +64,33 @@ export const users = pgTable('users', {
     .defaultNow()
     .notNull(),
 });
+
+export const oauthAccounts = pgTable(
+  'oauth_accounts',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    provider: text('provider').$type<OAuthProvider>().notNull(),
+    providerAccountId: text('provider_account_id').notNull(),
+    email: text('email'),
+    avatarUrl: text('avatar_url'),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex('oauth_accounts_provider_account_uidx').on(
+      table.provider,
+      table.providerAccountId,
+    ),
+    index('oauth_accounts_user_id_idx').on(table.userId),
+  ],
+);
 
 export const devices = pgTable(
   'devices',
@@ -223,11 +252,19 @@ export const syncEvents = pgTable(
 
 // Drizzle Relations
 export const usersRelations = relations(users, ({ many }) => ({
+  oauthAccounts: many(oauthAccounts),
   devices: many(devices),
   mediaItems: many(mediaItems),
   collections: many(collections),
   tags: many(tags),
   syncEvents: many(syncEvents),
+}));
+
+export const oauthAccountsRelations = relations(oauthAccounts, ({ one }) => ({
+  user: one(users, {
+    fields: [oauthAccounts.userId],
+    references: [users.id],
+  }),
 }));
 
 export const mediaItemsRelations = relations(mediaItems, ({ one, many }) => ({
@@ -281,6 +318,7 @@ export const itemTagsRelations = relations(itemTags, ({ one }) => ({
 }));
 
 export type UserRow = typeof users.$inferSelect;
+export type OAuthAccountRow = typeof oauthAccounts.$inferSelect;
 export type DeviceRow = typeof devices.$inferSelect;
 export type MediaItemRow = typeof mediaItems.$inferSelect;
 export type CollectionRow = typeof collections.$inferSelect;

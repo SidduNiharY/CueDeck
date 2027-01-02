@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -22,6 +22,8 @@ import { MOBILE_RADII } from '../src/theme/palette';
 import { getSectionLabel, getSourceLabel } from '../src/utils/format';
 import { parseShareIntentPayload } from '../src/utils/shareParser';
 
+const AUTO_DISMISS_MS = 2200;
+
 export default function ShareCaptureScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{
@@ -40,6 +42,8 @@ export default function ShareCaptureScreen() {
     [params.url, params.text, params.title],
   );
 
+  const hasDeepLinkPayload = Boolean(fallbackPayload.webUrl || fallbackPayload.text);
+
   const {
     hasIncomingShare,
     parsed,
@@ -47,6 +51,8 @@ export default function ShareCaptureScreen() {
     result,
     errorMessage,
     saveShare,
+    promoteSavedToIdea,
+    undoSavedShare,
     dismissShare,
   } = useShareCapture(fallbackPayload);
 
@@ -58,6 +64,15 @@ export default function ShareCaptureScreen() {
   const [priority, setPriority] = useState<IdeaPriority>('medium');
   const [quickNote, setQuickNote] = useState('');
 
+  // Post-save inline Idea note editor (cancels auto-dismiss timer when opened)
+  const [editingPostSaveIdea, setEditingPostSaveIdea] = useState(false);
+  const [postSaveNote, setPostSaveNote] = useState('');
+  const [postSavePriority, setPostSavePriority] =
+    useState<IdeaPriority>('medium');
+
+  const autoSavedRef = useRef(false);
+  const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   useEffect(() => {
     if (parsed.canonicalUrl) {
       setManualUrl(parsed.canonicalUrl);
@@ -67,21 +82,39 @@ export default function ShareCaptureScreen() {
     }
   }, [parsed.canonicalUrl, parsed.title, parsed.valid]);
 
-  // Auto-dismiss cleanly after brief haptic confirmation on native share intent
+  // True 1-Tap Instant Auto-Save for incoming native Share Intents & cuedeck://share?url=...
+  const isInstantAutoSave = hasIncomingShare || hasDeepLinkPayload;
+
   useEffect(() => {
-    if (phase === 'saved' && hasIncomingShare) {
-      const timer = setTimeout(() => {
+    if (isInstantAutoSave && parsed.valid && !autoSavedRef.current && phase === 'idle') {
+      autoSavedRef.current = true;
+      void saveShare();
+    }
+  }, [isInstantAutoSave, parsed.valid, phase, saveShare]);
+
+  // Auto-dismiss cleanly back to the source app unless the user taps "Mark as Idea"
+  useEffect(() => {
+    if (dismissTimerRef.current) {
+      clearTimeout(dismissTimerRef.current);
+      dismissTimerRef.current = null;
+    }
+    if (phase === 'saved' && isInstantAutoSave && !editingPostSaveIdea) {
+      dismissTimerRef.current = setTimeout(() => {
         dismissShare();
         if (router.canGoBack()) {
           router.back();
         } else {
           router.replace('/(tabs)');
         }
-      }, 1150);
-      return () => clearTimeout(timer);
+      }, AUTO_DISMISS_MS);
     }
-    return undefined;
-  }, [phase, hasIncomingShare, dismissShare, router]);
+    return () => {
+      if (dismissTimerRef.current) {
+        clearTimeout(dismissTimerRef.current);
+        dismissTimerRef.current = null;
+      }
+    };
+  }, [phase, isInstantAutoSave, editingPostSaveIdea, dismissShare, router]);
 
   const livePreview = useMemo(
     () =>
@@ -92,6 +125,10 @@ export default function ShareCaptureScreen() {
   );
 
   const handleClose = () => {
+    if (dismissTimerRef.current) {
+      clearTimeout(dismissTimerRef.current);
+      dismissTimerRef.current = null;
+    }
     dismissShare();
     if (router.canGoBack()) {
       router.back();
@@ -100,7 +137,7 @@ export default function ShareCaptureScreen() {
     }
   };
 
-  const handleSave = async () => {
+  const handleManualSave = async () => {
     await saveShare({
       url: manualUrl.trim() || undefined,
       title: customTitle.trim() || undefined,
@@ -108,6 +145,33 @@ export default function ShareCaptureScreen() {
       ideaPriority: priority,
       ideaNotes: quickNote.trim(),
     });
+  };
+
+  const handleTapMarkAsIdea = async () => {
+    // Cancel auto-dismiss immediately so user can optionally add a quick note
+    if (dismissTimerRef.current) {
+      clearTimeout(dismissTimerRef.current);
+      dismissTimerRef.current = null;
+    }
+    setEditingPostSaveIdea(true);
+    await promoteSavedToIdea({ ideaPriority: postSavePriority });
+  };
+
+  const handleSavePostIdeaNote = async () => {
+    await promoteSavedToIdea({
+      ideaPriority: postSavePriority,
+      ideaNotes: postSaveNote.trim(),
+    });
+    handleClose();
+  };
+
+  const handleUndo = async () => {
+    if (dismissTimerRef.current) {
+      clearTimeout(dismissTimerRef.current);
+      dismissTimerRef.current = null;
+    }
+    await undoSavedShare();
+    handleClose();
   };
 
   const platformToken = palette.platforms[livePreview.sourceType];
@@ -134,7 +198,7 @@ export default function ShareCaptureScreen() {
               Save to CueDeck
             </Text>
             <Text style={[styles.headerSub, { color: palette.ink.tertiary }]}>
-              Instant Share Sheet · Auto-Routes by Section
+              1-Tap Auto-Save · Auto-Routes by Section
             </Text>
           </View>
         </View>
@@ -177,7 +241,7 @@ export default function ShareCaptureScreen() {
             <Text style={[styles.savedHeading, { color: palette.ink.primary }]}>
               Saved to{' '}
               {getSectionLabel(getSectionForSourceType(result.item.sourceType))}
-              {result.item.isIdea ? ' + Ideas' : ''}
+              {result.item.isIdea ? ' · Idea' : ''}
             </Text>
             <Text
               numberOfLines={2}
@@ -247,40 +311,136 @@ export default function ShareCaptureScreen() {
               </View>
             </View>
 
-            <View style={styles.savedActions}>
-              <Pressable
-                onPress={() => {
-                  const id = result.item.id;
-                  dismissShare();
-                  router.replace(`/item/${id}`);
-                }}
-                style={[
-                  styles.primaryBtn,
-                  { backgroundColor: palette.ink.accent, flex: 1 },
-                ]}
-              >
-                <Text style={styles.primaryBtnText}>Edit Idea Notes</Text>
-              </Pressable>
-              <Pressable
-                onPress={handleClose}
-                style={[
-                  styles.secondaryBtn,
-                  {
-                    backgroundColor: palette.bg.muted,
-                    borderColor: palette.border.hairline,
-                  },
-                ]}
-              >
-                <Text
+            {/* Quick 1-tap Mark as Idea + Undo controls right on the toast card */}
+            {editingPostSaveIdea ? (
+              <View style={styles.postSaveEditor}>
+                <View style={styles.priorityRow}>
+                  {IDEA_PRIORITIES.map((p) => {
+                    const active = postSavePriority === p;
+                    const tok = palette.ideaPriority[p];
+                    return (
+                      <Pressable
+                        key={p}
+                        onPress={() => setPostSavePriority(p)}
+                        style={[
+                          styles.priorityChip,
+                          {
+                            backgroundColor: active ? tok.bg : palette.bg.muted,
+                            borderColor: active
+                              ? tok.dot
+                              : palette.border.hairline,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.priorityChipText,
+                            {
+                              color: active ? tok.text : palette.ink.secondary,
+                            },
+                          ]}
+                        >
+                          {tok.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                <TextInput
+                  value={postSaveNote}
+                  onChangeText={setPostSaveNote}
+                  placeholder="Quick note: Why I saved this idea…"
+                  placeholderTextColor={palette.ink.tertiary}
+                  autoFocus
                   style={[
-                    styles.secondaryBtnText,
-                    { color: palette.ink.primary },
+                    styles.input,
+                    {
+                      backgroundColor: palette.bg.canvas,
+                      borderColor: palette.border.strong,
+                      color: palette.ink.primary,
+                    },
+                  ]}
+                />
+
+                <Pressable
+                  onPress={() => void handleSavePostIdeaNote()}
+                  style={[
+                    styles.primaryBtn,
+                    { backgroundColor: palette.ink.accent },
                   ]}
                 >
-                  Done
-                </Text>
-              </Pressable>
-            </View>
+                  <Text style={styles.primaryBtnText}>Save Idea Note & Done</Text>
+                </Pressable>
+              </View>
+            ) : (
+              <View style={styles.savedActions}>
+                <Pressable
+                  onPress={() => void handleTapMarkAsIdea()}
+                  style={[
+                    styles.markIdeaBtn,
+                    {
+                      backgroundColor: palette.ink.accentSoft,
+                      borderColor: palette.ink.accent,
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name={result.item.isIdea ? 'bulb' : 'bulb-outline'}
+                    size={16}
+                    color={palette.ink.accent}
+                  />
+                  <Text
+                    style={[
+                      styles.markIdeaText,
+                      { color: palette.ink.accent },
+                    ]}
+                  >
+                    Mark as Idea
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => void handleUndo()}
+                  style={[
+                    styles.secondaryBtn,
+                    {
+                      backgroundColor: palette.bg.muted,
+                      borderColor: palette.border.hairline,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.secondaryBtnText,
+                      { color: palette.ink.primary },
+                    ]}
+                  >
+                    Undo
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={handleClose}
+                  style={[
+                    styles.secondaryBtn,
+                    {
+                      backgroundColor: palette.bg.muted,
+                      borderColor: palette.border.hairline,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.secondaryBtnText,
+                      { color: palette.ink.primary },
+                    ]}
+                  >
+                    Done
+                  </Text>
+                </Pressable>
+              </View>
+            )}
           </View>
         ) : (
           <View
@@ -453,7 +613,7 @@ export default function ShareCaptureScreen() {
             ) : null}
 
             <Pressable
-              onPress={handleSave}
+              onPress={() => void handleManualSave()}
               disabled={phase === 'saving' || !manualUrl.trim()}
               style={({ pressed }) => [
                 styles.primaryBtn,
@@ -493,7 +653,7 @@ export default function ShareCaptureScreen() {
         )}
 
         {/* Quick presets to test all v2 section auto-routes in simulator */}
-        {!hasIncomingShare && phase !== 'saved' ? (
+        {!isInstantAutoSave && phase !== 'saved' ? (
           <View style={styles.presetsSection}>
             <Text style={[styles.presetsLabel, { color: palette.ink.tertiary }]}>
               Simulate Native Share Intent
@@ -630,9 +790,29 @@ const styles = StyleSheet.create({
   },
   savedActions: {
     flexDirection: 'row',
-    gap: 10,
+    gap: 8,
     marginTop: 12,
     width: '100%',
+  },
+  markIdeaBtn: {
+    flex: 1.4,
+    minHeight: 44,
+    borderRadius: 10,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+  },
+  markIdeaText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+  postSaveEditor: {
+    width: '100%',
+    gap: 10,
+    marginTop: 10,
   },
   platformRow: {
     flexDirection: 'row',
@@ -724,15 +904,15 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   secondaryBtn: {
-    minHeight: 46,
-    borderRadius: 11,
+    minHeight: 44,
+    borderRadius: 10,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 20,
+    paddingHorizontal: 14,
   },
   secondaryBtnText: {
-    fontSize: 14.5,
+    fontSize: 13.5,
     fontWeight: '600',
   },
   presetsSection: {

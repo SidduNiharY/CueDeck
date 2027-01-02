@@ -7,6 +7,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { Test, TestingModule } from '@nestjs/testing';
 import { AuthController } from '../src/auth/auth.controller';
 import { AuthService } from '../src/auth/auth.service';
+import { OAuthService } from '../src/auth/oauth.service';
 import { JwtAuthGuard } from '../src/common/guards/jwt-auth.guard';
 import { ZodValidationPipe } from '../src/common/pipes/zod-validation.pipe';
 import { DatabaseService } from '../src/database/database.service';
@@ -152,6 +153,31 @@ describe('CueDeck v2 API Module Integration (DI, Guards, Validation, Controllers
         },
         { provide: QueueService, useValue: queueServiceMock },
         { provide: AuthService, useValue: {} },
+        {
+          provide: OAuthService,
+          useValue: {
+            getProvidersStatus: jest.fn().mockReturnValue({
+              providers: { google: true, github: false },
+            }),
+            exchangeCode: jest.fn().mockResolvedValue({
+              user: {
+                id: userId,
+                email: 'alex@cuedeck.dev',
+                displayName: 'Alex',
+                linkedProviders: ['google'],
+                hasPassword: false,
+              },
+              device: { id: 'dev-1', platform: 'web' },
+              deviceId: 'dev-1',
+              tokens: {
+                accessToken: 'jwt-abc',
+                refreshToken: 'ref-xyz',
+                expiresInSeconds: 900,
+                tokenType: 'Bearer',
+              },
+            }),
+          },
+        },
         { provide: ItemsService, useValue: itemsServiceMock },
         { provide: SearchService, useValue: searchServiceMock },
         { provide: SyncService, useValue: syncServiceMock },
@@ -270,5 +296,13 @@ describe('CueDeck v2 API Module Integration (DI, Guards, Validation, Controllers
     });
     expect(replayed.replayedCount).toBe(1);
     expect(replayed.targetQueue).toBe('ingest.metadata');
+
+    const authCtrl = moduleRef.get(AuthController);
+    expect(authCtrl.getOAuthProviders()).toEqual({
+      providers: { google: true, github: false },
+    });
+    const exchanged = await authCtrl.exchangeOAuthCode({ code: 'one-time-code' });
+    expect(exchanged.user.linkedProviders).toEqual(['google']);
+    expect(exchanged.deviceId).toBe('dev-1');
   });
 });

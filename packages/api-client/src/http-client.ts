@@ -9,6 +9,7 @@ import type {
   DeltaSyncQuery,
   DeltaSyncResponse,
   Device,
+  DevicePlatform,
   DeviceTokenResponse,
   DlqMessage,
   DlqReplayRequest,
@@ -19,6 +20,9 @@ import type {
   LoginDto,
   MediaItem,
   MediaUploadResponse,
+  OAuthExchangeDto,
+  OAuthProvider,
+  OAuthProvidersStatus,
   PaginatedItemsResponse,
   RefreshTokenDto,
   RegisterDto,
@@ -212,18 +216,58 @@ export class CueDeckApiClient {
   }
 
   public readonly auth = {
-    register: (dto: RegisterDto, opts?: RequestOptions) =>
-      this.request<AuthResponse>('POST', '/auth/register', {
+    register: async (dto: RegisterDto, opts?: RequestOptions) => {
+      const res = await this.request<AuthResponse>('POST', '/auth/register', {
         ...opts,
         body: dto,
         skipAuth: true,
-      }),
-    login: (dto: LoginDto, opts?: RequestOptions) =>
-      this.request<AuthResponse>('POST', '/auth/login', {
+      });
+      if (res?.tokens) {
+        await this.config.onTokensRefreshed?.(res.tokens);
+      }
+      return res;
+    },
+    login: async (dto: LoginDto, opts?: RequestOptions) => {
+      const res = await this.request<AuthResponse>('POST', '/auth/login', {
         ...opts,
         body: dto,
         skipAuth: true,
+      });
+      if (res?.tokens) {
+        await this.config.onTokensRefreshed?.(res.tokens);
+      }
+      return res;
+    },
+    getOAuthProviders: (opts?: RequestOptions) =>
+      this.request<OAuthProvidersStatus>('GET', '/auth/oauth/providers', {
+        ...opts,
+        skipAuth: true,
       }),
+    getOAuthStartUrl: (
+      provider: OAuthProvider,
+      params?: { redirectUri?: string; platform?: DevicePlatform },
+    ): string =>
+      `${this.baseUrl}/auth/oauth/${provider}${buildQueryString(
+        params as Record<string, unknown> | undefined,
+      )}`,
+    exchangeOAuthCode: async (
+      dto: OAuthExchangeDto,
+      opts?: RequestOptions,
+    ) => {
+      const res = await this.request<AuthResponse>(
+        'POST',
+        '/auth/oauth/exchange',
+        {
+          ...opts,
+          body: dto,
+          skipAuth: true,
+        },
+      );
+      if (res?.tokens) {
+        await this.config.onTokensRefreshed?.(res.tokens);
+      }
+      return res;
+    },
     refresh: (dto: RefreshTokenDto, opts?: RequestOptions) =>
       this.request<AuthTokens>('POST', '/auth/refresh', {
         ...opts,

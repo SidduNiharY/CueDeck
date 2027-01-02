@@ -21,6 +21,13 @@ export interface AppConfig {
   otelExporterEndpoint: string;
   rateLimitWindowSec: number;
   rateLimitMaxRequests: number;
+  apiPublicUrl: string;
+  webAppUrl: string;
+  googleClientId: string;
+  googleClientSecret: string;
+  githubClientId: string;
+  githubClientSecret: string;
+  oauthAllowedExtensions: string[];
 }
 
 export function loadConfig(): AppConfig {
@@ -76,5 +83,20 @@ export function loadConfig(): AppConfig {
       process.env.RATE_LIMIT_MAX_REQUESTS || '300',
       10,
     ),
+    apiPublicUrl: (
+      process.env.API_PUBLIC_URL || 'http://localhost:4000'
+    ).replace(/\/+$/, ''),
+    webAppUrl: (process.env.WEB_APP_URL || 'http://localhost:3000').replace(
+      /\/+$/,
+      '',
+    ),
+    googleClientId: (process.env.GOOGLE_CLIENT_ID || '').trim(),
+    googleClientSecret: (process.env.GOOGLE_CLIENT_SECRET || '').trim(),
+    githubClientId: (process.env.GITHUB_CLIENT_ID || '').trim(),
+    githubClientSecret: (process.env.GITHUB_CLIENT_SECRET || '').trim(),
+    oauthAllowedExtensions: (process.env.OAUTH_ALLOWED_EXTENSIONS || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
   };
 }

@@ -21,6 +21,7 @@
     "src/utils/shareParser.ts",
     "src/utils/searchEngine.ts",
     "src/utils/markdownExport.ts",
+    "src/utils/oauth.ts",
     "src/data/demoData.ts",
     "src/__tests__/**/*.ts"
   ]

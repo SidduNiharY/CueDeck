@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useShareIntentContext } from 'expo-share-intent';
 import * as Haptics from 'expo-haptics';
 import type { IdeaPriority } from '@cuedeck/types';
@@ -22,27 +22,33 @@ export interface UseShareCaptureReturn {
     ideaNotes?: string;
     tags?: string[];
   }) => Promise<CaptureItemResult | null>;
+  promoteSavedToIdea: (patch?: {
+    ideaPriority?: IdeaPriority;
+    ideaNotes?: string;
+  }) => Promise<void>;
+  undoSavedShare: () => Promise<void>;
   dismissShare: () => void;
 }
 
 /**
- * Orchestrates instant (<150ms) native iOS Share Extension & Android ACTION_SEND capture:
- * parses incoming URL / LinkedIn / X / YouTube / Blog / Other payload, auto-routes to its
- * dedicated section (`videos`, `blogs`, `linkedin`, `x`, `other`) via `@cuedeck/types`,
- * supports optional 1-tap "Save as Idea" + quick note, saves via `@cuedeck/api-client`
- * (falling back to `@cuedeck/sync` `OfflineMutationQueue` + AsyncStorage when offline),
- * and fires haptic confirmation.
+ * Orchestrates true 1-tap instant (<150ms) native iOS Share Extension & Android
+ * ACTION_SEND capture:
+ * - Guards against duplicate auto-save under React StrictMode.
+ * - Auto-routes into dedicated CueDeck v2 sections (`videos`, `blogs`, `linkedin`, `x`, `other`).
+ * - Supports post-save "Mark as Idea" promotion (with quick note) and instant "Undo".
+ * - Saves via `@cuedeck/api-client`, falling back to `@cuedeck/sync` `OfflineMutationQueue` + AsyncStorage.
  */
 export function useShareCapture(
   fallbackPayload?: RawSharePayload,
 ): UseShareCaptureReturn {
   const { hasShareIntent, shareIntent, resetShareIntent, error } =
     useShareIntentContext();
-  const { captureItem } = useCueDeckStore();
+  const { captureItem, updateItem, doneAndDeleteItem } = useCueDeckStore();
 
   const [phase, setPhase] = useState<ShareCapturePhase>('idle');
   const [result, setResult] = useState<CaptureItemResult | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(error ?? null);
+  const savingLockRef = useRef(false);
 
   const rawPayload = useMemo<RawSharePayload>(() => {
     if (hasShareIntent) {
@@ -72,6 +78,8 @@ export function useShareCapture(
       ideaNotes?: string;
       tags?: string[];
     }): Promise<CaptureItemResult | null> => {
+      if (savingLockRef.current) return null;
+
       const effectivePayload = overrides?.url
         ? parseShareIntentPayload({
             ...rawPayload,
@@ -91,6 +99,7 @@ export function useShareCapture(
         return null;
       }
 
+      savingLockRef.current = true;
       setPhase('saving');
       setErrorMessage(null);
 
@@ -123,10 +132,46 @@ export function useShareCapture(
           Haptics.NotificationFeedbackType.Error,
         ).catch(() => {});
         return null;
+      } finally {
+        savingLockRef.current = false;
       }
     },
     [captureItem, parsed, rawPayload],
   );
+
+  const promoteSavedToIdea = useCallback(
+    async (patch?: { ideaPriority?: IdeaPriority; ideaNotes?: string }) => {
+      if (!result) return;
+      await updateItem(result.item.id, {
+        isIdea: true,
+        ideaPriority: patch?.ideaPriority ?? result.item.ideaPriority,
+        ideaNotes: patch?.ideaNotes ?? result.item.ideaNotes,
+      });
+      setResult((prev) =>
+        prev
+          ? {
+              ...prev,
+              item: {
+                ...prev.item,
+                isIdea: true,
+                ideaPriority: patch?.ideaPriority ?? prev.item.ideaPriority,
+                ideaNotes: patch?.ideaNotes ?? prev.item.ideaNotes,
+              },
+            }
+          : null,
+      );
+      void Haptics.selectionAsync().catch(() => {});
+    },
+    [result, updateItem],
+  );
+
+  const undoSavedShare = useCallback(async () => {
+    if (!result) return;
+    await doneAndDeleteItem(result.item.id);
+    setResult(null);
+    setPhase('idle');
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+  }, [result, doneAndDeleteItem]);
 
   const dismissShare = useCallback(() => {
     resetShareIntent(true);
@@ -142,6 +187,8 @@ export function useShareCapture(
     result,
     errorMessage,
     saveShare,
+    promoteSavedToIdea,
+    undoSavedShare,
     dismissShare,
   };
 }

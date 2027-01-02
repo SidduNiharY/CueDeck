@@ -9,6 +9,8 @@ export const platformSchema = z.enum([
   'extension',
 ]);
 
+export const oauthProviderSchema = z.enum(['google', 'github']);
+
 export const registerSchema = z.object({
   email: z.string().trim().email().max(255),
   password: z.string().min(8).max(128),
@@ -37,3 +39,17 @@ export const createDeviceTokenSchema = z.object({
   platform: platformSchema,
 });
 export type CreateDeviceTokenDto = z.infer<typeof createDeviceTokenSchema>;
+
+export const oauthStartQuerySchema = z.object({
+  redirectUri: z.string().trim().max(1024).optional(),
+  platform: platformSchema.optional().default('web'),
+  format: z.enum(['redirect', 'json']).optional().default('redirect'),
+});
+export type OAuthStartQueryDto = z.infer<typeof oauthStartQuerySchema>;
+
+export const oauthExchangeSchema = z.object({
+  code: z.string().trim().min(1).max(256),
+  platform: platformSchema.optional(),
+  deviceName: z.string().trim().min(1).max(120).optional(),
+});
+export type OAuthExchangeDto = z.infer<typeof oauthExchangeSchema>;
